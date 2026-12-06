@@ -1,9 +1,9 @@
-import { useState,  Link } from 'react-router-dom'
-import { useState,  useState } from 'react'
-import { useState,  useStore } from '../lib/store'
-import { useState,  formatPrice } from '../lib/products'
-import { useState,  t } from '../lib/i18n'
-import { useState,  Trash2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { useStore } from '../lib/store'
+import { formatPrice } from '../lib/products'
+import { t } from '../lib/i18n'
+import { Trash2 } from 'lucide-react'
 
 export default function Cart() {
   const { cart, priceNotices, clearPriceNotices, updateQty, removeFromCart, cartTotal, lang, placeWhatsAppOrder } =
