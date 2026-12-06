@@ -11,8 +11,7 @@ const hasClerk = Boolean(CLERK_KEY && !String(CLERK_KEY).includes('YOUR_'))
 
 // Optional Clerk — only used when key is present (app wrapped in ClerkProvider)
 import {
-  SignedIn,
-  SignedOut,
+  Show,
   SignInButton,
   UserButton,
   useUser,
@@ -327,10 +326,16 @@ function AdminDashboard() {
 
 export default function Admin() {
   if (!hasClerk) return <SetupScreen />
+
   return (
     <>
-      <SignedOut><LoginScreen /></SignedOut>
-      <SignedIn><AdminDashboard /></SignedIn>
+      <Show when="signed-out">
+        <LoginScreen />
+      </Show>
+
+      <Show when="signed-in">
+        <AdminDashboard />
+      </Show>
     </>
   )
 }
