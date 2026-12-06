@@ -16,7 +16,7 @@ import {
   SignInButton,
   UserButton,
   useUser,
-} from '@clerk/clerk-react'
+} from '@clerk/react'
 
 function AdminShell({ children, showUser }) {
   return (
