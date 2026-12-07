@@ -6,7 +6,9 @@ import { fetchAllProductsAdmin, createProduct, updateProduct, archiveProduct } f
 import { t } from '../lib/i18n'
 import { Plus, Pencil, Trash2, Search, Package } from 'lucide-react'
 
-const CLERK_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || ''
+import { CLERK_PUBLISHABLE_KEY } from '../lib/config'
+
+const CLERK_KEY = CLERK_PUBLISHABLE_KEY
 const hasClerk = Boolean(CLERK_KEY && !String(CLERK_KEY).includes('YOUR_'))
 
 // Optional Clerk — only used when key is present (app wrapped in ClerkProvider)
