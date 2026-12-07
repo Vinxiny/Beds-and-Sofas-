@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { ClerkProvider } from '@clerk/react'
 import App from './App'
 import { StoreProvider } from './lib/store'
+import { CLERK_PUBLISHABLE_KEY } from './lib/config'
 import './index.css'
 
 // Get free key at https://clerk.com → Create application → Google enabled
