@@ -8,8 +8,7 @@ import { CLERK_PUBLISHABLE_KEY } from './lib/config'
 import './index.css'
 
 // Get free key at https://clerk.com → Create application → Google enabled
-const CLERK_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || ''
-
+const CLERK_KEY = CLERK_PUBLISHABLE_KEY
 function Root() {
   const inner = (
     <BrowserRouter>
