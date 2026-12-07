@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config'
 
-const url = import.meta.env.VITE_SUPABASE_URL || ''
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
+const url = SUPABASE_URL
+const key = SUPABASE_PUBLISHABLE_KEY
 
 export const supabase = createClient(url, key, {
   auth: {
