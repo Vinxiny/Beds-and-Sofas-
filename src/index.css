@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply font-sans text-base leading-relaxed;
+  }
+  h1, h2, h3 {
+    @apply font-display tracking-tightest;
+  }
+}
+
+@layer components {
+  .plate {
+    @apply rounded-2xl bg-white border border-oak-100 shadow-card;
+  }
+  .plate-hover {
+    @apply plate transition duration-200 hover:shadow-lift hover:border-oak-200;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-oak-700 text-white
+      px-5 py-2.5 text-sm font-semibold min-h-[44px]
+      hover:bg-oak-800 active:scale-[0.98] transition;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-oak-300
+      bg-white text-oak-800 px-5 py-2.5 text-sm font-medium min-h-[44px]
+      hover:bg-oak-50 active:scale-[0.98] transition;
+  }
+  .chip {
+    @apply inline-flex items-center rounded-full px-3 py-1 text-xs font-medium
+      bg-oak-100 text-oak-700;
+  }
+  .label {
+    @apply block text-xs font-medium text-oak-600 mb-1;
+  }
+  .input {
+    @apply w-full rounded-xl border border-oak-200 bg-white px-3 py-2.5 text-sm
+      outline-none focus:border-oak-500 focus:ring-2 focus:ring-oak-200 min-h-[44px];
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
