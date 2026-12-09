@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router-dom'
+import { Routes, Route, Link } from 'react-router-dom'
 import Layout from './components/Layout'
 import Home from './pages/Home'
 import Shop from './pages/Shop'
@@ -6,6 +6,28 @@ import Product from './pages/Product'
 import Cart from './pages/Cart'
 import About from './pages/About'
 import Admin from './pages/Admin'
+import { useStore } from './lib/store'
+
+function NotFound() {
+  const { lang } = useStore()
+  return (
+    <div className="max-w-lg mx-auto px-4 py-16 text-center">
+      <div className="plate p-10 space-y-4">
+        <h1 className="font-display text-2xl font-semibold text-oak-900">
+          {lang === 'es' ? 'Página no encontrada' : 'Page not found'}
+        </h1>
+        <p className="text-sm text-oak-500">
+          {lang === 'es'
+            ? 'La dirección que buscas no existe en nuestra tienda.'
+            : 'The page you are looking for does not exist.'}
+        </p>
+        <Link to="/" className="btn-primary inline-flex">
+          {lang === 'es' ? 'Volver al inicio' : 'Back to home'}
+        </Link>
+      </div>
+    </div>
+  )
+}
 
 export default function App() {
   return (
@@ -21,6 +43,7 @@ export default function App() {
               <Route path="product/:id" element={<Product />} />
               <Route path="cart" element={<Cart />} />
               <Route path="about" element={<About />} />
+              <Route path="*" element={<NotFound />} />
             </Routes>
           </Layout>
         }

@@ -9,15 +9,15 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: [
         'logo-store.png',
-        'logo-admin.png',
         'about-couple.jpg',
         'about-staff.jpg',
-        'hero-sofa.mp4',
       ],
       manifest: {
+        id: '/',
         name: 'Beds & Sofas Spain',
         short_name: 'Beds & Sofas',
-        description: 'Premium beds, mattresses and sofas — La Zenia, Alicante',
+        description: 'Camas, colchones y sofás en La Zenia, Alicante. Entrega local gratuita.',
+        lang: 'es',
         theme_color: '#5C4033',
         background_color: '#F7F3EE',
         display: 'standalone',
@@ -46,9 +46,34 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,webp,mp4}'],
+        globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,webp}'],
+        navigateFallbackDenylist: [/^\/api\//],
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'google-fonts-stylesheets',
+            },
+          },
+          {
+            urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'google-fonts-webfonts',
+              expiration: {
+                maxEntries: 20,
+                maxAgeSeconds: 60 * 60 * 24 * 365,
+              },
+            },
+          },
+        ],
+      },
+      devOptions: {
+        enabled: true,
+        type: 'module',
       },
     }),
   ],
-  server: { port: 3000 },
+  server: { host: '0.0.0.0', port: 3000, allowedHosts: true },
 })

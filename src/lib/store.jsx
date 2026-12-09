@@ -1,25 +1,29 @@
-import { WHATSAPP_NUMBER } from './config'
-import { createContext, useContext, useEffect, useMemo, useState, useCallback, useRef } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react'
+import { DEFAULT_BUSINESS } from './config'
 import {
   fetchPublishedProducts,
   createVerifiedOrder,
+  revalidateCartItems,
   subscribeProducts,
+  formatSupabaseError,
 } from './supabase'
 import { fetchCategories } from './categories'
+import { fetchBusinessSettings } from './adminApi'
 
 const Ctx = createContext(null)
-const WHATSAPP = WHATSAPP_NUMBER
 const CART_KEY = 'bs_cart_v2'
 const LANG_KEY = 'bs_lang_v2'
 
 export function StoreProvider({ children }) {
   const [products, setProducts] = useState([])
   const [categories, setCategories] = useState([])
+  const [business, setBusiness] = useState(DEFAULT_BUSINESS)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(null)
   const [cart, setCart] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem(CART_KEY) || '[]')
+      const parsed = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
+      return Array.isArray(parsed) ? parsed : []
     } catch {
       return []
     }
@@ -28,21 +32,23 @@ export function StoreProvider({ children }) {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('all')
   const [priceNotices, setPriceNotices] = useState([])
-  const prevPrices = useRef({})
+  const [cartToast, setCartToast] = useState(null)
 
   const refreshProducts = useCallback(async () => {
     setLoading(true)
     setLoadError(null)
     try {
-      const [list, cats] = await Promise.all([
+      const [list, cats, biz] = await Promise.all([
         fetchPublishedProducts(),
         fetchCategories().catch(() => []),
+        fetchBusinessSettings().catch(() => null),
       ])
       setProducts(Array.isArray(list) ? list : [])
       setCategories(Array.isArray(cats) ? cats : [])
+      if (biz) setBusiness((prev) => ({ ...prev, ...biz }))
     } catch (e) {
-      console.error(e)
-      setLoadError(e.message || 'Failed to load products')
+      console.error('Storefront load failed:', e)
+      setLoadError(formatSupabaseError(e, 'No se pudo cargar el catálogo'))
       setProducts([])
     } finally {
       setLoading(false)
@@ -53,7 +59,6 @@ export function StoreProvider({ children }) {
     refreshProducts()
   }, [refreshProducts])
 
-  // Live sync from Supabase
   useEffect(() => {
     const unsub = subscribeProducts(() => {
       refreshProducts()
@@ -61,50 +66,53 @@ export function StoreProvider({ children }) {
     return unsub
   }, [refreshProducts])
 
-  // Cart price / stock sync when products change
+  // Sync cart prices / stock whenever live product catalog updates
   useEffect(() => {
     if (!products.length) return
     const byId = Object.fromEntries(products.map((p) => [p.id, p]))
     const notices = []
-    setCart((prev) =>
-      prev
-        .map((item) => {
-          const p = byId[item.id]
-          if (!p) {
-            notices.push({ type: 'gone', name: item.nameEs || item.name })
-            return null
-          }
-          if (p.price !== item.price) {
-            notices.push({
-              type: 'price',
-              name: item.nameEs || item.name,
-              from: item.price,
-              to: p.price,
-            })
-          }
-          const max = p.stock
-          const qty = Math.min(item.qty, max)
-          if (qty < item.qty) {
-            notices.push({ type: 'stock', name: item.nameEs || item.name, max })
-          }
-          if (max < 1) {
-            notices.push({ type: 'oos', name: item.nameEs || item.name })
-            return null
-          }
-          return {
-            ...item,
-            price: p.price,
-            name: p.name,
-            nameEs: p.nameEs,
-            image: p.images?.[0] || item.image,
-            maxStock: max,
-            qty: Math.max(1, qty),
-          }
+
+    setCart((prev) => {
+      if (!prev.length) return prev
+      const next = []
+      for (const item of prev) {
+        const p = byId[item.id]
+        if (!p) {
+          notices.push({ type: 'gone', name: item.nameEs || item.name })
+          continue
+        }
+        if ((p.stock || 0) < 1) {
+          notices.push({ type: 'oos', name: item.nameEs || item.name })
+          continue
+        }
+        if (Math.round(Number(item.price) * 100) !== Math.round(Number(p.price) * 100)) {
+          notices.push({
+            type: 'price',
+            name: item.nameEs || item.name,
+            from: item.price,
+            to: p.price,
+          })
+        }
+        const max = p.stock
+        const qty = Math.min(item.qty, max)
+        if (qty < item.qty) {
+          notices.push({ type: 'stock', name: item.nameEs || item.name, max })
+        }
+        next.push({
+          ...item,
+          price: p.price,
+          priceCents: p.priceCents,
+          name: p.name,
+          nameEs: p.nameEs,
+          image: p.images?.[0] || item.image,
+          maxStock: max,
+          qty: Math.max(1, qty),
         })
-        .filter(Boolean)
-    )
+      }
+      return next
+    })
+
     if (notices.length) setPriceNotices(notices)
-    prevPrices.current = Object.fromEntries(products.map((p) => [p.id, p.price]))
   }, [products])
 
   useEffect(() => {
@@ -118,15 +126,30 @@ export function StoreProvider({ children }) {
     }
   }, [lang])
 
-  const addToCart = (product, qty = 1, color = null) => {
-    if (!product?.stock || product.stock < 1) return
+  useEffect(() => {
+    if (!cartToast) return
+    const id = setTimeout(() => setCartToast(null), 2600)
+    return () => clearTimeout(id)
+  }, [cartToast])
+
+  const addToCart = useCallback((product, qty = 1, color = null, size = null) => {
+    if (!product?.stock || product.stock < 1) return false
+    const cleanQty = Math.max(1, parseInt(qty, 10) || 1)
+    let addedOk = false
     setCart((prev) => {
-      const key = `${product.id}_${color || 'default'}`
-      const existing = prev.find((i) => i.key === key)
+      const key = `${product.id}_${color || 'default'}_${size || 'default'}`
       const max = product.stock
+      const otherVariantsQty = prev
+        .filter((i) => i.id === product.id && i.key !== key)
+        .reduce((s, i) => s + i.qty, 0)
+      const allowedForLine = Math.max(0, max - otherVariantsQty)
+      if (allowedForLine < 1) return prev
+
+      addedOk = true
+      const existing = prev.find((i) => i.key === key)
       if (existing) {
-        const nextQty = Math.min(existing.qty + qty, max)
-        return prev.map((i) => (i.key === key ? { ...i, qty: nextQty } : i))
+        const nextQty = Math.min(existing.qty + cleanQty, allowedForLine)
+        return prev.map((i) => (i.key === key ? { ...i, qty: nextQty, maxStock: max } : i))
       }
       return [
         ...prev,
@@ -136,100 +159,149 @@ export function StoreProvider({ children }) {
           name: product.name,
           nameEs: product.nameEs,
           price: product.price,
-          image: product.images?.[0],
-          color,
-          qty: Math.min(qty, max),
+          priceCents: product.priceCents,
+          image: product.images?.[0] || null,
+          color: color || null,
+          size: size || null,
+          qty: Math.min(cleanQty, allowedForLine),
           maxStock: max,
         },
       ]
     })
-  }
+    if (addedOk) {
+      setCartToast({
+        name: product.nameEs || product.name,
+        nameEn: product.name || product.nameEs,
+      })
+    }
+    return addedOk
+  }, [])
 
-  const updateQty = (key, qty) => {
+  const updateQty = useCallback((key, qty) => {
     if (qty < 1) {
       setCart((p) => p.filter((i) => i.key !== key))
       return
     }
-    setCart((p) =>
-      p.map((i) => {
-        if (i.key !== key) return i
-        const max = i.maxStock ?? 99
-        return { ...i, qty: Math.min(qty, max) }
-      })
-    )
-  }
+    setCart((p) => {
+      const target = p.find((i) => i.key === key)
+      if (!target) return p
+      const otherVariantsQty = p
+        .filter((i) => i.id === target.id && i.key !== key)
+        .reduce((s, i) => s + i.qty, 0)
+      const maxForLine = Math.max(1, (target.maxStock ?? 99) - otherVariantsQty)
+      return p.map((i) => (i.key === key ? { ...i, qty: Math.min(qty, maxForLine) } : i))
+    })
+  }, [])
 
-  const removeFromCart = (key) => setCart((p) => p.filter((i) => i.key !== key))
-  const clearCart = () => setCart([])
-  const clearPriceNotices = () => setPriceNotices([])
+  const removeFromCart = useCallback((key) => setCart((p) => p.filter((i) => i.key !== key)), [])
+  const clearCart = useCallback(() => setCart([]), [])
+  const clearPriceNotices = useCallback(() => setPriceNotices([]), [])
 
   const cartTotal = useMemo(
-    () => cart.reduce((s, i) => s + i.price * i.qty, 0),
+    () => cart.reduce((s, i) => s + Number(i.price || 0) * i.qty, 0),
     [cart]
   )
   const cartCount = useMemo(() => cart.reduce((s, i) => s + i.qty, 0), [cart])
 
+  const whatsappNumber = useMemo(() => {
+    const num = String(business?.whatsapp_number || DEFAULT_BUSINESS.whatsapp_number).replace(/\D/g, '')
+    return num || DEFAULT_BUSINESS.whatsapp_number
+  }, [business])
+
   /**
-   * Secure order: verify prices from Supabase, save order, then open WhatsApp
-   * with order reference (not client-only prices).
+   * Revalidate cart against authoritative DB prices before creating order.
+   * Returns { needsConfirmation, notices, emptyAfterSync }
    */
-  const placeWhatsAppOrder = async (customer) => {
-    if (!cart.length) throw new Error('Empty cart')
-    const verified = await createVerifiedOrder({
-      items: cart.map((i) => ({ id: i.id, qty: i.qty, color: i.color })),
-      customer,
-    })
+  const revalidateCart = useCallback(async () => {
+    if (!cart.length) return { needsConfirmation: false, notices: [], emptyAfterSync: true }
+    const res = await revalidateCartItems(cart)
+    if (res.changed) {
+      setCart(res.items)
+      setPriceNotices(res.notices)
+      return {
+        needsConfirmation: true,
+        notices: res.notices,
+        emptyAfterSync: res.items.length === 0,
+      }
+    }
+    return { needsConfirmation: false, notices: [], emptyAfterSync: false }
+  }, [cart])
 
-    const lines = verified.items.map((i) => {
-      const c = i.color ? ` (${i.color})` : ''
-      return `• ${i.name}${c} ×${i.qty} — €${i.lineEuros}`
-    })
+  /**
+   * Secure checkout: creates order with server-reverified prices in Supabase,
+   * clears cart on success, and builds a clickable WhatsApp confirmation URL.
+   */
+  const placeWhatsAppOrder = useCallback(
+    async (customer) => {
+      if (!cart.length) throw new Error(lang === 'es' ? 'El carrito está vacío' : 'Empty cart')
 
-    const msg = [
-      lang === 'es' ? 'Hola, quiero confirmar este pedido:' : 'Hello, I want to confirm this order:',
-      '',
-      `${lang === 'es' ? 'Referencia' : 'Reference'}: ${verified.orderNumber}`,
-      '',
-      ...lines,
-      '',
-      `Total verificado: €${verified.totalEuros}`,
-      '',
-      `${lang === 'es' ? 'Nombre' : 'Name'}: ${customer.name}`,
-      `${lang === 'es' ? 'Teléfono' : 'Phone'}: ${customer.phone}`,
-      customer.address
-        ? `${lang === 'es' ? 'Dirección' : 'Address'}: ${customer.address}`
-        : '',
-      customer.email ? `Email: ${customer.email}` : '',
-      customer.notes
-        ? `${lang === 'es' ? 'Notas' : 'Notes'}: ${customer.notes}`
-        : '',
-      '',
-      lang === 'es'
-        ? 'Importante: el total oficial es el de la referencia en el sistema. Este mensaje es una solicitud, no un pago.'
-        : 'Important: the official total is the one stored with this reference. This is a request, not a payment.',
-    ]
-      .filter(Boolean)
-      .join('\n')
+      const verified = await createVerifiedOrder({
+        items: cart.map((i) => ({
+          id: i.id,
+          qty: i.qty,
+          color: i.color || null,
+          size: i.size || null,
+        })),
+        customer,
+      })
 
-    const url = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(msg)}`
-    return { url, orderNumber: verified.orderNumber, totalEuros: verified.totalEuros }
-  }
+      const fmtEuro = (val) =>
+        new Intl.NumberFormat('es-ES', {
+          style: 'currency',
+          currency: 'EUR',
+          minimumFractionDigits: Number.isInteger(val) ? 0 : 2,
+          maximumFractionDigits: 2,
+        }).format(val)
 
-  // legacy helper (prefer placeWhatsAppOrder)
-  const buildWhatsAppUrl = (customer) => {
-    const lines = cart.map((i) => {
-      const label = lang === 'es' && i.nameEs ? i.nameEs : i.name
-      const c = i.color ? ` (${i.color})` : ''
-      return `• ${label}${c} ×${i.qty}`
-    })
-    const msg = [
-      lang === 'es' ? 'Hola, consulta de pedido:' : 'Hello, order enquiry:',
-      ...lines,
-      `Total orientativo: €${cartTotal}`,
-      `${customer.name} / ${customer.phone}`,
-    ].join('\n')
-    return `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(msg)}`
-  }
+      const lines = verified.items.map((i) => {
+        const opts = [i.color, i.size].filter(Boolean).join(', ')
+        const suffix = opts ? ` (${opts})` : ''
+        return `• ${i.name}${suffix} ×${i.qty} — ${fmtEuro(i.lineEuros)}`
+      })
+
+      const msg = [
+        lang === 'es'
+          ? 'Hola, quiero confirmar este pedido en Beds & Sofas:'
+          : 'Hello, I want to confirm this order with Beds & Sofas:',
+        '',
+        `${lang === 'es' ? 'Referencia' : 'Reference'}: ${verified.orderNumber}`,
+        '',
+        ...lines,
+        '',
+        `${lang === 'es' ? 'Total verificado' : 'Verified total'}: ${fmtEuro(verified.totalEuros)}`,
+        '',
+        `${lang === 'es' ? 'Nombre' : 'Name'}: ${customer.name}`,
+        `${lang === 'es' ? 'Teléfono' : 'Phone'}: ${customer.phone}`,
+        customer.address
+          ? `${lang === 'es' ? 'Dirección' : 'Address'}: ${customer.address}`
+          : '',
+        customer.email ? `Email: ${customer.email}` : '',
+        customer.notes
+          ? `${lang === 'es' ? 'Notas' : 'Notes'}: ${customer.notes}`
+          : '',
+        '',
+        lang === 'es'
+          ? 'Nota: El importe oficial corresponde a los precios verificados en tienda. Solicitud de pedido sujeta a confirmación.'
+          : 'Note: Official total reflects verified store prices. Order request pending confirmation.',
+      ]
+        .filter(Boolean)
+        .join('\n')
+
+      const url = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(msg)}`
+      clearCart()
+      clearPriceNotices()
+      refreshProducts()
+
+      return {
+        url,
+        orderNumber: verified.orderNumber,
+        totalEuros: verified.totalEuros,
+        items: verified.items,
+        stockUpdated: verified.stockUpdated,
+      }
+    },
+    [cart, lang, whatsappNumber, clearCart, clearPriceNotices, refreshProducts]
+  )
 
   return (
     <Ctx.Provider
@@ -237,6 +309,8 @@ export function StoreProvider({ children }) {
         products,
         setProducts,
         categories,
+        business,
+        whatsappNumber,
         loading,
         loadError,
         refreshProducts,
@@ -247,18 +321,18 @@ export function StoreProvider({ children }) {
         clearCart,
         cartTotal,
         cartCount,
+        cartToast,
+        setCartToast,
         lang,
         setLang,
         search,
         setSearch,
         category,
         setCategory,
-        buildWhatsAppUrl,
+        revalidateCart,
         placeWhatsAppOrder,
         priceNotices,
         clearPriceNotices,
-        distats: null,
-        WHATSAPP,
       }}
     >
       {children}

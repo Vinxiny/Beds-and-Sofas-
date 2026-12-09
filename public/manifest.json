@@ -1,14 +1,15 @@
 {
+  "id": "/",
   "name": "Beds & Sofas Spain",
   "short_name": "Beds & Sofas",
-  "description": "Premium beds, mattresses and sofas in La Zenia, Alicante. Free local delivery.",
+  "description": "Camas, colchones y sofás en La Zenia, Alicante. Entrega local gratuita.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#F7F3EE",
   "theme_color": "#5C4033",
-  "lang": "en",
+  "lang": "es",
   "icons": [
     {
       "src": "/logo-store.png",

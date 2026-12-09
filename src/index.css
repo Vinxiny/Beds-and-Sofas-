@@ -7,10 +7,14 @@
     scroll-behavior: smooth;
   }
   body {
-    @apply font-sans text-base leading-relaxed;
+    @apply font-sans text-base leading-relaxed bg-linen-100 text-oak-900 antialiased;
   }
   h1, h2, h3 {
     @apply font-display tracking-tightest;
+    text-wrap: balance;
+  }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    @apply outline-none ring-2 ring-oak-500 ring-offset-2 ring-offset-linen-100;
   }
 }
 
@@ -23,12 +27,12 @@
   }
   .btn-primary {
     @apply inline-flex items-center justify-center gap-2 rounded-full bg-oak-700 text-white
-      px-5 py-2.5 text-sm font-semibold min-h-[44px]
+      px-5 py-2.5 text-sm font-semibold min-h-[44px] whitespace-nowrap shrink-0
       hover:bg-oak-800 active:scale-[0.98] transition;
   }
   .btn-secondary {
     @apply inline-flex items-center justify-center gap-2 rounded-full border border-oak-300
-      bg-white text-oak-800 px-5 py-2.5 text-sm font-medium min-h-[44px]
+      bg-white text-oak-800 px-5 py-2.5 text-sm font-medium min-h-[44px] whitespace-nowrap shrink-0
       hover:bg-oak-50 active:scale-[0.98] transition;
   }
   .chip {

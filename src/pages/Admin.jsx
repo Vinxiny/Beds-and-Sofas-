@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  ClerkLoading,
+  ClerkLoaded,
+  ClerkFailed,
   SignedIn,
   SignedOut,
   SignInButton,
+  SignOutButton,
   UserButton,
   useUser,
   useAuth,
@@ -13,75 +17,164 @@ import {
   Package,
   ShoppingBag,
   Users,
+  Truck,
+  UserCog,
   Settings,
   AlertTriangle,
   Plus,
   Search,
   Pencil,
   Trash2,
+  Archive,
+  RotateCcw,
   RefreshCw,
   Store,
   ClipboardList,
+  ArrowLeft,
+  ArrowRight,
+  ImageOff,
+  Upload,
+  Check,
+  Copy,
+  X,
+  Phone,
 } from 'lucide-react'
-import { CLERK_PUBLISHABLE_KEY } from '../lib/config'
-import { setSupabaseClerkToken } from '../lib/supabase'
-import { uploadProductImages } from '../lib/upload'
-import { formatPrice } from '../lib/products'
+import { CLERK_PUBLISHABLE_KEY, IS_DEV_CLERK_KEY, IS_PROD } from '../lib/config'
 import {
+  setSupabaseClerkToken,
+  clearSupabaseClerkToken,
+  formatSupabaseError,
   fetchAllProductsAdmin,
   createProduct,
   updateProduct,
+  updateProductStock,
   archiveProduct,
+  restoreProduct,
+  deleteProduct,
 } from '../lib/supabase'
+import { fetchCategories } from '../lib/categories'
+import { uploadProductImages, removeUnusedStorageImage } from '../lib/upload'
+import { formatPrice, DEFAULT_CATEGORIES } from '../lib/products'
 import {
   getProfile,
-  tryBootstrapOwner,
+  ensureCustomerProfile,
   getStaffPermissions,
   fetchDashboardStats,
   fetchOrders,
   updateOrderStatus,
-  fetchStaffList,
+  fetchAllProfilesForAdmin,
   upsertStaffPermissions,
+  setStaffRole,
+  fetchCustomersOverview,
+  fetchDeliveries,
+  createDelivery,
+  updateDelivery,
   fetchRecentActivity,
   fetchBusinessSettings,
   updateBusinessSettings,
+  createCategory,
+  deleteCategory,
   logActivity,
 } from '../lib/adminApi'
 import { useStore } from '../lib/store'
 
 const hasClerk = Boolean(CLERK_PUBLISHABLE_KEY && !String(CLERK_PUBLISHABLE_KEY).includes('YOUR_'))
 
+const ORDER_STATUSES = [
+  'pending',
+  'confirmed',
+  'processing',
+  'ready_for_delivery',
+  'dispatched',
+  'completed',
+  'cancelled',
+]
+
+const STATUS_LABELS = {
+  pending: { es: 'Pendiente', en: 'Pending', cls: 'bg-amber-100 text-amber-900' },
+  confirmed: { es: 'Confirmado', en: 'Confirmed', cls: 'bg-sky-100 text-sky-900' },
+  processing: { es: 'En preparación', en: 'Processing', cls: 'bg-indigo-100 text-indigo-900' },
+  ready_for_delivery: { es: 'Listo para entrega', en: 'Ready for delivery', cls: 'bg-teal-100 text-teal-900' },
+  dispatched: { es: 'En reparto', en: 'Dispatched', cls: 'bg-blue-100 text-blue-900' },
+  completed: { es: 'Completado', en: 'Completed', cls: 'bg-emerald-100 text-emerald-900' },
+  cancelled: { es: 'Cancelado', en: 'Cancelled', cls: 'bg-red-100 text-red-800' },
+}
+
+const DELIVERY_STATUSES = ['scheduled', 'in_transit', 'delivered', 'cancelled']
+
+const DELIVERY_LABELS = {
+  scheduled: { es: 'Programada', en: 'Scheduled' },
+  in_transit: { es: 'En camino', en: 'In transit' },
+  delivered: { es: 'Entregada', en: 'Delivered' },
+  cancelled: { es: 'Cancelada', en: 'Cancelled' },
+}
+
 const NAV = [
   { id: 'overview', label: 'Overview', labelEs: 'Resumen', icon: LayoutDashboard, need: null },
-  { id: 'products', label: 'Products', labelEs: 'Productos', icon: Package, need: 'products' },
+  { id: 'products', label: 'Products', labelEs: 'Productos', icon: Package, need: 'productsOrInventory' },
   { id: 'orders', label: 'Orders', labelEs: 'Pedidos', icon: ShoppingBag, need: 'orders' },
-  { id: 'employees', label: 'Employees', labelEs: 'Empleados', icon: Users, need: 'owner' },
-  { id: 'settings', label: 'Settings', labelEs: 'Ajustes', icon: Settings, need: 'owner' },
+  { id: 'customers', label: 'Customers', labelEs: 'Clientes', icon: Users, need: 'customers' },
+  { id: 'deliveries', label: 'Deliveries', labelEs: 'Entregas', icon: Truck, need: 'deliveries' },
+  { id: 'employees', label: 'Team', labelEs: 'Equipo', icon: UserCog, need: 'owner' },
+  { id: 'settings', label: 'Settings', labelEs: 'Ajustes', icon: Settings, need: 'website' },
 ]
 
 function canAccess(need, { isOwner, perms }) {
   if (!need) return true
-  if (need === 'owner') return isOwner
   if (isOwner) return true
+  if (need === 'owner') return false
+  if (need === 'productsOrInventory') return !!(perms?.products || perms?.inventory)
   return !!(perms && perms[need])
 }
 
-function Shell({ children, tab, setTab, isOwner, perms, lang }) {
+function AdminThumb({ src, alt }) {
+  const [broken, setBroken] = useState(false)
+  useEffect(() => {
+    setBroken(false)
+  }, [src])
+
+  if (!src || broken) {
+    return (
+      <div className="w-full h-full flex items-center justify-center bg-oak-50 text-oak-300">
+        <ImageOff className="w-4 h-4" />
+      </div>
+    )
+  }
+  return (
+    <img
+      src={src}
+      alt={alt || ''}
+      referrerPolicy="no-referrer"
+      onError={() => setBroken(true)}
+      className="w-full h-full object-cover"
+    />
+  )
+}
+
+function Shell({ children, tab, setTab, isOwner, perms, lang, setLang }) {
   const items = NAV.filter((n) => canAccess(n.need, { isOwner, perms }))
   return (
     <div className="min-h-screen bg-[#F4F1EC] text-oak-900 flex flex-col md:flex-row">
-      <aside className="md:w-60 bg-white border-b md:border-b-0 md:border-r border-oak-100 md:min-h-screen shrink-0">
-        <div className="h-14 px-4 flex items-center gap-2 border-b border-oak-100">
-          <div className="h-8 w-8 rounded-lg bg-oak-700 text-white text-xs font-bold flex items-center justify-center">
-            BS
+      <aside className="md:w-60 bg-white border-b md:border-b-0 md:border-r border-oak-100 md:min-h-screen md:flex md:flex-col shrink-0">
+        <div className="h-14 px-4 flex items-center justify-between gap-2 border-b border-oak-100">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img src="/logo-store.png" alt="Beds & Sofas" className="h-8 w-8 rounded-lg object-cover shrink-0" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold truncate">Beds & Sofas</p>
+              <p className="text-[10px] text-oak-500 uppercase tracking-wide">
+                {isOwner ? (lang === 'es' ? 'Propietario' : 'Owner') : lang === 'es' ? 'Equipo' : 'Staff'}
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold truncate">Beds & Sofas</p>
-            <p className="text-[10px] text-oak-500 uppercase tracking-wide">
-              {isOwner ? (lang === 'es' ? 'Propietario' : 'Owner') : lang === 'es' ? 'Equipo' : 'Staff'}
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'es' ? 'en' : 'es')}
+            className="text-xs font-semibold px-2.5 py-1 rounded-full border border-oak-200 text-oak-700 hover:bg-oak-50 shrink-0"
+          >
+            {lang === 'es' ? 'ES' : 'EN'}
+          </button>
         </div>
+
         <nav className="p-2 flex md:flex-col gap-1 overflow-x-auto">
           {items.map((n) => {
             const Icon = n.icon
@@ -91,7 +184,7 @@ function Shell({ children, tab, setTab, isOwner, perms, lang }) {
                 key={n.id}
                 type="button"
                 onClick={() => setTab(n.id)}
-                className={`flex items-center gap-2 px-3 py-2.5 rounded-xl text-sm font-medium min-h-[44px] whitespace-nowrap ${
+                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium min-h-[44px] whitespace-nowrap shrink-0 transition ${
                   active ? 'bg-oak-800 text-white' : 'text-oak-700 hover:bg-oak-50'
                 }`}
               >
@@ -101,20 +194,32 @@ function Shell({ children, tab, setTab, isOwner, perms, lang }) {
             )
           })}
         </nav>
-        <div className="hidden md:block p-3 mt-auto border-t border-oak-100 space-y-2">
-          <Link to="/" className="flex items-center gap-2 text-xs text-oak-500 hover:text-oak-800 px-2 py-2">
-            <Store className="w-3.5 h-3.5" />
+
+        <div className="hidden md:flex items-center justify-between p-3 mt-auto border-t border-oak-100">
+          <Link to="/" className="flex items-center gap-2 text-xs font-medium text-oak-600 hover:text-oak-900 px-2 py-2">
+            <Store className="w-4 h-4" />
             {lang === 'es' ? 'Ver tienda' : 'View store'}
           </Link>
-          {hasClerk && <UserButton afterSignOutUrl="/admin" />}
+          {hasClerk && <UserButton />}
         </div>
       </aside>
+
       <div className="flex-1 min-w-0">
-        <header className="h-14 bg-white/90 backdrop-blur border-b border-oak-100 px-4 flex items-center justify-between md:hidden">
-          <span className="text-sm font-semibold">Admin</span>
-          {hasClerk && <UserButton afterSignOutUrl="/admin" />}
+        <header className="h-14 bg-white/95 backdrop-blur border-b border-oak-100 px-4 flex items-center justify-between md:hidden">
+          <Link to="/" className="text-xs font-medium text-oak-600 flex items-center gap-1.5">
+            <Store className="w-4 h-4" />
+            {lang === 'es' ? 'Tienda' : 'Store'}
+          </Link>
+          {hasClerk && <UserButton />}
         </header>
-        <div className="p-4 sm:p-6 max-w-5xl mx-auto">{children}</div>
+        {IS_PROD && IS_DEV_CLERK_KEY && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900">
+            {lang === 'es'
+              ? 'Atención: se está usando una clave de desarrollo de Clerk en producción.'
+              : 'Warning: a Clerk development key is active in production.'}
+          </div>
+        )}
+        <main className="p-4 sm:p-6 max-w-6xl mx-auto">{children}</main>
       </div>
     </div>
   )
@@ -122,15 +227,15 @@ function Shell({ children, tab, setTab, isOwner, perms, lang }) {
 
 function StatCard({ label, value, tone = 'default' }) {
   const tones = {
-    default: 'bg-white',
+    default: 'bg-white border-oak-100',
     warn: 'bg-amber-50 border-amber-200',
     danger: 'bg-red-50 border-red-200',
     ok: 'bg-emerald-50 border-emerald-200',
   }
   return (
-    <div className={`rounded-2xl border border-oak-100 shadow-card p-4 ${tones[tone] || tones.default}`}>
+    <div className={`rounded-2xl border shadow-card p-4 ${tones[tone] || tones.default}`}>
       <p className="text-xs font-medium text-oak-500 mb-1">{label}</p>
-      <p className="font-display text-2xl font-semibold text-oak-900">{value}</p>
+      <p className="font-display text-2xl font-semibold text-oak-900 tabular-nums">{value}</p>
     </div>
   )
 }
@@ -140,80 +245,105 @@ function Overview({ lang, isOwner, perms }) {
   const [activity, setActivity] = useState([])
   const [err, setErr] = useState('')
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       setErr('')
-      const [s, a] = await Promise.all([fetchDashboardStats(), fetchRecentActivity(12)])
+      const [s, a] = await Promise.all([fetchDashboardStats(), fetchRecentActivity(15)])
       setStats(s)
       setActivity(a)
     } catch (e) {
-      setErr(e.message)
+      setErr(formatSupabaseError(e))
     }
-  }
+  }, [])
 
   useEffect(() => {
     load()
-  }, [])
+  }, [load])
 
-  if (err) return <p className="text-red-600 text-sm">{err}</p>
-  if (!stats) return <p className="text-oak-500 text-sm">Loading…</p>
+  if (err) {
+    return (
+      <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+        <p>{err}</p>
+        <button type="button" onClick={load} className="btn-secondary mt-3 text-xs">
+          {lang === 'es' ? 'Reintentar' : 'Retry'}
+        </button>
+      </div>
+    )
+  }
+
+  if (!stats) {
+    return <p className="text-oak-500 text-sm">{lang === 'es' ? 'Cargando panel…' : 'Loading dashboard…'}</p>
+  }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-semibold">
-          {lang === 'es' ? 'Resumen del negocio' : 'Business overview'}
-        </h1>
-        <p className="text-sm text-oak-500 mt-1">
-          {lang === 'es'
-            ? 'Lo importante de la tienda, de un vistazo.'
-            : 'What matters in your store, at a glance.'}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="font-display text-2xl font-semibold">
+            {lang === 'es' ? 'Resumen del negocio' : 'Business overview'}
+          </h1>
+          <p className="text-sm text-oak-500 mt-0.5">
+            {lang === 'es' ? 'Pedidos, catálogo y stock en tiempo real.' : 'Orders, catalog and stock at a glance.'}
+          </p>
+        </div>
+        <button type="button" onClick={load} className="btn-secondary text-sm">
+          <RefreshCw className="w-4 h-4" />
+          {lang === 'es' ? 'Actualizar' : 'Refresh'}
+        </button>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatCard label={lang === 'es' ? 'Pedidos totales' : 'Total orders'} value={stats.totalOrders} />
-        <StatCard
-          label={lang === 'es' ? 'Pendientes' : 'Pending'}
-          value={stats.pendingOrders}
-          tone={stats.pendingOrders ? 'warn' : 'default'}
-        />
-        <StatCard label={lang === 'es' ? 'Completados' : 'Completed'} value={stats.completedOrders} tone="ok" />
-        <StatCard
-          label={lang === 'es' ? 'Ingresos (completados)' : 'Revenue (completed)'}
-          value={formatPrice(stats.revenueCents / 100)}
-        />
-        <StatCard label={lang === 'es' ? 'Productos' : 'Products'} value={stats.totalProducts} />
-        <StatCard label={lang === 'es' ? 'Publicados' : 'Published'} value={stats.publishedProducts} />
-        <StatCard
-          label={lang === 'es' ? 'Stock bajo' : 'Low stock'}
-          value={stats.lowStock}
-          tone={stats.lowStock ? 'warn' : 'default'}
-        />
-        <StatCard
-          label={lang === 'es' ? 'Agotados' : 'Out of stock'}
-          value={stats.outOfStock}
-          tone={stats.outOfStock ? 'danger' : 'default'}
-        />
+        {(isOwner || perms?.orders) && (
+          <>
+            <StatCard label={lang === 'es' ? 'Pedidos totales' : 'Total orders'} value={stats.totalOrders} />
+            <StatCard
+              label={lang === 'es' ? 'Pendientes' : 'Pending'}
+              value={stats.pendingOrders}
+              tone={stats.pendingOrders ? 'warn' : 'default'}
+            />
+            <StatCard label={lang === 'es' ? 'Completados' : 'Completed'} value={stats.completedOrders} tone="ok" />
+            <StatCard
+              label={lang === 'es' ? 'Ingresos (completados)' : 'Revenue (completed)'}
+              value={formatPrice(stats.revenueCents / 100)}
+            />
+          </>
+        )}
+        {(isOwner || perms?.products || perms?.inventory) && (
+          <>
+            <StatCard label={lang === 'es' ? 'Productos activos' : 'Active products'} value={stats.totalProducts} />
+            <StatCard label={lang === 'es' ? 'Publicados' : 'Published'} value={stats.publishedProducts} />
+            <StatCard
+              label={lang === 'es' ? 'Stock bajo (<3)' : 'Low stock (<3)'}
+              value={stats.lowStock}
+              tone={stats.lowStock ? 'warn' : 'default'}
+            />
+            <StatCard
+              label={lang === 'es' ? 'Agotados' : 'Out of stock'}
+              value={stats.outOfStock}
+              tone={stats.outOfStock ? 'danger' : 'default'}
+            />
+          </>
+        )}
       </div>
 
-      {(stats.lowStock > 0 || stats.pendingOrders > 0) && (
+      {(((isOwner || perms?.orders) && stats.pendingOrders > 0) ||
+        ((isOwner || perms?.products || perms?.inventory) && (stats.lowStock > 0 || stats.outOfStock > 0))) && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex gap-3">
-          <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0" />
+          <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
           <div className="text-sm text-amber-900">
             <p className="font-semibold mb-1">{lang === 'es' ? 'Requiere atención' : 'Needs attention'}</p>
             <ul className="list-disc pl-4 space-y-0.5">
-              {stats.pendingOrders > 0 && (
+              {(isOwner || perms?.orders) && stats.pendingOrders > 0 && (
                 <li>
-                  {stats.pendingOrders} {lang === 'es' ? 'pedidos pendientes' : 'pending orders'}
+                  {stats.pendingOrders} {lang === 'es' ? 'pedidos pendientes de confirmar' : 'pending orders to confirm'}
                 </li>
               )}
-              {stats.lowStock > 0 && (
+              {(isOwner || perms?.products || perms?.inventory) && stats.lowStock > 0 && (
                 <li>
                   {stats.lowStock} {lang === 'es' ? 'productos con stock bajo' : 'low-stock products'}
                 </li>
               )}
-              {stats.outOfStock > 0 && (
+              {(isOwner || perms?.products || perms?.inventory) && stats.outOfStock > 0 && (
                 <li>
                   {stats.outOfStock} {lang === 'es' ? 'productos agotados' : 'out-of-stock products'}
                 </li>
@@ -223,163 +353,274 @@ function Overview({ lang, isOwner, perms }) {
         </div>
       )}
 
-      <div className="rounded-2xl border border-oak-100 bg-white p-4">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="font-semibold text-sm flex items-center gap-2">
-            <ClipboardList className="w-4 h-4" />
-            {lang === 'es' ? 'Actividad reciente' : 'Recent activity'}
-          </h2>
-          <button type="button" onClick={load} className="text-xs text-oak-500 flex items-center gap-1">
-            <RefreshCw className="w-3 h-3" /> Refresh
-          </button>
+      {!isOwner && (
+        <div className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card">
+          <h2 className="font-semibold text-sm mb-2">{lang === 'es' ? 'Tu trabajo hoy' : 'Your work today'}</h2>
+          <ul className="text-sm text-oak-600 space-y-1">
+            {perms?.orders && (
+              <li>
+                • {stats.pendingOrders} {lang === 'es' ? 'pedidos pendientes' : 'pending orders'}
+              </li>
+            )}
+            {(perms?.products || perms?.inventory) && (
+              <li>
+                • {stats.lowStock} {lang === 'es' ? 'stock bajo' : 'low stock'} · {stats.outOfStock}{' '}
+                {lang === 'es' ? 'agotados' : 'out of stock'}
+              </li>
+            )}
+            {!perms?.orders && !perms?.products && !perms?.inventory && !perms?.customers && !perms?.deliveries && (
+              <li>
+                {lang === 'es'
+                  ? 'Sin módulos asignados aún — pide permisos al propietario.'
+                  : 'No modules assigned yet — ask the owner for permissions.'}
+              </li>
+            )}
+          </ul>
         </div>
+      )}
+
+      <div className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card">
+        <h2 className="font-semibold text-sm flex items-center gap-2 mb-3">
+          <ClipboardList className="w-4 h-4 text-oak-600" />
+          {lang === 'es' ? 'Actividad reciente' : 'Recent activity'}
+        </h2>
         {activity.length === 0 ? (
           <p className="text-sm text-oak-400">
             {lang === 'es' ? 'Sin actividad registrada aún.' : 'No activity logged yet.'}
           </p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="divide-y divide-oak-50">
             {activity.map((a) => (
-              <li key={a.id} className="text-sm flex justify-between gap-2 border-b border-oak-50 pb-2">
+              <li key={a.id} className="text-sm flex flex-wrap justify-between gap-2 py-2">
                 <span>
-                  <span className="font-medium">{a.action}</span>
+                  <span className="font-medium text-oak-900">{a.action}</span>
                   {a.actor_email && <span className="text-oak-400"> · {a.actor_email}</span>}
                 </span>
-                <span className="text-xs text-oak-400 shrink-0">
+                <span className="text-xs text-oak-400 tabular-nums shrink-0">
                   {new Date(a.created_at).toLocaleString()}
                 </span>
               </li>
             ))}
           </ul>
         )}
-        {!isOwner && (
-        <div className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card mb-4">
-          <h2 className="font-semibold text-sm mb-2">
-            {lang === 'es' ? 'Tu trabajo hoy' : 'Your work today'}
-          </h2>
-          <ul className="text-sm text-oak-600 space-y-1">
-            {(perms?.orders || isOwner) && (
-              <li>• {stats.pendingOrders} {lang === 'es' ? 'pedidos pendientes' : 'pending orders'}</li>
-            )}
-            {(perms?.products || perms?.inventory || isOwner) && (
-              <li>• {stats.lowStock} {lang === 'es' ? 'stock bajo' : 'low stock'} · {stats.outOfStock} {lang === 'es' ? 'agotados' : 'out of stock'}</li>
-            )}
-            {!perms?.orders && !perms?.products && !perms?.inventory && (
-              <li>{lang === 'es' ? 'Sin módulos asignados aún — pide permisos al propietario.' : 'No modules assigned yet — ask the owner for permissions.'}</li>
-            )}
-          </ul>
-        </div>
-      )}
-
-      {!isOwner && (
-          <p className="text-xs text-oak-400 mt-3">
-            {lang === 'es'
-              ? 'Tu panel muestra solo lo que tu rol permite.'
-              : 'Your dashboard shows only what your role allows.'}
-          </p>
-        )}
       </div>
     </div>
   )
 }
 
-function ProductsPanel({ lang, user, refreshStore }) {
-  const [products, setProducts] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [q, setQ] = useState('')
-  const [editing, setEditing] = useState(null)
-  const [msg, setMsg] = useState('')
-  const [err, setErr] = useState('')
-  const [form, setForm] = useState({
+function emptyProductForm(defaultCatId = '') {
+  return {
     name: '',
     nameEs: '',
+    categoryId: defaultCatId,
     price: '',
-    stock: '10',
+    compareAt: '',
+    stock: '5',
+    sku: '',
     colors: '',
+    sizes: '',
+    materials: '',
+    dimensions: '',
     description: '',
     descriptionEs: '',
-    images: '',
+    images: [],
     featured: false,
     published: true,
-  })
+  }
+}
 
-  const load = async () => {
+function ProductsPanel({ lang, user, canEditFull, refreshStore }) {
+  const [products, setProducts] = useState([])
+  const [categories, setCategories] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [q, setQ] = useState('')
+  const [statusFilter, setStatusFilter] = useState('active')
+  const [editing, setEditing] = useState(null)
+  const [originalImages, setOriginalImages] = useState([])
+  const [urlDraft, setUrlDraft] = useState('')
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null)
+  const [stockDrafts, setStockDrafts] = useState({})
+  const [showCats, setShowCats] = useState(false)
+  const [catDraft, setCatDraft] = useState({ nameEs: '', nameEn: '' })
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+  const [form, setForm] = useState(() => emptyProductForm())
+
+  const actorEmail = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || null
+
+  const load = useCallback(async () => {
     setLoading(true)
+    setErr('')
     try {
-      setProducts(await fetchAllProductsAdmin())
+      const [prods, cats] = await Promise.all([
+        fetchAllProductsAdmin(),
+        fetchCategories().catch(() => []),
+      ])
+      setProducts(prods)
+      setCategories(cats.length ? cats : DEFAULT_CATEGORIES.map((c) => ({ ...c, id: '' })))
     } catch (e) {
-      setErr(e.message)
+      setErr(formatSupabaseError(e))
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     load()
-  }, [])
+  }, [load])
+
+  const catLabel = (catId, slug) => {
+    const c = categories.find((x) => (catId && x.id === catId) || x.slug === slug)
+    if (!c) return slug || '—'
+    return lang === 'es' ? c.name_es : c.name_en
+  }
 
   const filtered = useMemo(() => {
-    if (!q.trim()) return products
-    const s = q.toLowerCase()
-    return products.filter((p) =>
-      [p.name, p.nameEs, p.sku, ...(p.colors || [])].filter(Boolean).join(' ').toLowerCase().includes(s)
-    )
-  }, [products, q])
+    return products.filter((p) => {
+      if (statusFilter === 'active' && p.archived) return false
+      if (statusFilter === 'published' && (p.archived || !p.published)) return false
+      if (statusFilter === 'draft' && (p.archived || p.published)) return false
+      if (statusFilter === 'low' && (p.archived || (p.stock || 0) >= 3)) return false
+      if (statusFilter === 'archived' && !p.archived) return false
+      if (!q.trim()) return true
+      const s = q.toLowerCase()
+      return [p.name, p.nameEs, p.sku, p.category, ...(p.colors || []), ...(p.sizes || [])]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(s)
+    })
+  }, [products, q, statusFilter])
 
   const startNew = () => {
+    setErr('')
+    setMsg('')
     setEditing('new')
-    setForm({
-      name: '',
-      nameEs: '',
-      price: '',
-      stock: '10',
-      colors: '',
-      description: '',
-      descriptionEs: '',
-      images: '',
-      featured: false,
-      published: true,
-    })
+    setOriginalImages([])
+    setUrlDraft('')
+    setForm(emptyProductForm(categories[0]?.id || ''))
   }
 
   const startEdit = (p) => {
+    setErr('')
+    setMsg('')
     setEditing(p.id)
+    const imgs = Array.isArray(p.images) ? [...p.images] : []
+    setOriginalImages(imgs)
+    setUrlDraft('')
     setForm({
       name: p.name || '',
       nameEs: p.nameEs || '',
+      categoryId: p.categoryId || categories[0]?.id || '',
       price: String(p.price ?? ''),
+      compareAt: p.compareAt != null ? String(p.compareAt) : '',
       stock: String(p.stock ?? 0),
+      sku: p.sku || '',
       colors: (p.colors || []).join(', '),
+      sizes: (p.sizes || []).join(', '),
+      materials: p.materials || '',
+      dimensions: p.dimensions || '',
       description: p.description || '',
       descriptionEs: p.descriptionEs || '',
-      images: (p.images || []).join('\n'),
+      images: imgs,
       featured: !!p.featured,
       published: p.published !== false,
     })
   }
 
+  const moveImage = (idx, dir) => {
+    const target = idx + dir
+    if (target < 0 || target >= form.images.length) return
+    const next = [...form.images]
+    const [item] = next.splice(idx, 1)
+    next.splice(target, 0, item)
+    setForm((prev) => ({ ...prev, images: next }))
+  }
+
+  const replaceImageAt = async (idx, file) => {
+    if (!file) return
+    setUploading(true)
+    setErr('')
+    try {
+      const { urls, errors } = await uploadProductImages([file], editing === 'new' ? 'new' : editing)
+      if (errors.length) throw new Error(errors[0].error)
+      if (urls[0]) {
+        const next = [...form.images]
+        next[idx] = urls[0]
+        setForm((prev) => ({ ...prev, images: next }))
+      }
+    } catch (ex) {
+      setErr(ex.message)
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  const removeImageAt = (idx) => {
+    setForm((prev) => ({
+      ...prev,
+      images: prev.images.filter((_, j) => j !== idx),
+    }))
+  }
+
+  const addImageUrl = () => {
+    const clean = urlDraft.trim()
+    if (!clean) return
+    setForm((prev) => ({ ...prev, images: [...prev.images, clean] }))
+    setUrlDraft('')
+  }
+
   const save = async (e) => {
     e.preventDefault()
+    if (!canEditFull) return
     setMsg('')
     setErr('')
+
+    if (!form.nameEs.trim() && !form.name.trim()) {
+      setErr(lang === 'es' ? 'Introduce al menos un nombre de producto' : 'Please enter a product name')
+      return
+    }
+    const priceNum = Number(form.price)
+    if (!Number.isFinite(priceNum) || priceNum < 0) {
+      setErr(lang === 'es' ? 'Precio inválido' : 'Invalid price')
+      return
+    }
+
+    const compareNum = form.compareAt !== '' ? Number(form.compareAt) : null
+    if (compareNum != null && (!Number.isFinite(compareNum) || compareNum < 0)) {
+      setErr(lang === 'es' ? 'Precio anterior inválido' : 'Invalid compare-at price')
+      return
+    }
+
     const payload = {
-      name: form.name.trim(),
-      nameEs: form.nameEs.trim(),
-      price: Number(form.price) || 0,
+      name: (form.name || form.nameEs).trim(),
+      nameEs: (form.nameEs || form.name).trim(),
+      categoryId: form.categoryId || null,
+      price: priceNum,
+      compareAt: compareNum,
       stock: Math.max(0, parseInt(form.stock, 10) || 0),
+      sku: form.sku.trim(),
       colors: form.colors.split(',').map((c) => c.trim()).filter(Boolean),
+      sizes: form.sizes.split(',').map((s) => s.trim()).filter(Boolean),
+      materials: form.materials.trim(),
+      dimensions: form.dimensions.trim(),
       description: form.description.trim(),
       descriptionEs: form.descriptionEs.trim(),
-      images: form.images.split('\n').map((u) => u.trim()).filter(Boolean),
+      images: form.images,
       featured: form.featured,
       published: form.published,
+      createdBy: user?.id || null,
     }
+
+    setSaving(true)
     try {
       if (editing === 'new') {
         const row = await createProduct(payload)
         await logActivity({
           actorId: user?.id,
-          actorEmail: user?.primaryEmailAddress?.emailAddress,
+          actorEmail,
           action: 'product.created',
           entityType: 'product',
           entityId: row?.id,
@@ -387,9 +628,12 @@ function ProductsPanel({ lang, user, refreshStore }) {
         setMsg(lang === 'es' ? 'Producto creado' : 'Product created')
       } else {
         await updateProduct(editing, payload)
+        // Best-effort cleanup of removed bucket files that are no longer referenced
+        const removed = originalImages.filter((url) => !form.images.includes(url))
+        await Promise.allSettled(removed.map((url) => removeUnusedStorageImage(url)))
         await logActivity({
           actorId: user?.id,
-          actorEmail: user?.primaryEmailAddress?.emailAddress,
+          actorEmail,
           action: 'product.updated',
           entityType: 'product',
           entityId: editing,
@@ -400,28 +644,710 @@ function ProductsPanel({ lang, user, refreshStore }) {
       await load()
       refreshStore?.()
     } catch (ex) {
-      setErr(ex.message || 'Save failed — check owner role / RLS')
+      setErr(formatSupabaseError(ex, lang === 'es' ? 'No se pudo guardar' : 'Save failed'))
+    } finally {
+      setSaving(false)
     }
   }
 
-  const setStock = async (id, stock) => {
+  const applyStock = async (p, nextStock) => {
+    setErr('')
+    setMsg('')
     try {
-      await updateProduct(id, { stock: Math.max(0, stock) })
+      const clean = Math.max(0, parseInt(nextStock, 10) || 0)
+      await updateProductStock(p.id, clean)
+      await logActivity({
+        actorId: user?.id,
+        actorEmail,
+        action: 'product.stock_updated',
+        entityType: 'product',
+        entityId: p.id,
+        meta: { stock: clean },
+      })
+      setStockDrafts((prev) => {
+        const next = { ...prev }
+        delete next[p.id]
+        return next
+      })
+      setMsg(`${p.nameEs || p.name}: stock → ${clean}`)
       await load()
       refreshStore?.()
     } catch (ex) {
-      setErr(ex.message)
+      setErr(formatSupabaseError(ex))
     }
   }
 
-  const remove = async (id) => {
-    if (!confirm(lang === 'es' ? '¿Archivar producto?' : 'Archive product?')) return
+  const toggleArchive = async (p) => {
+    setErr('')
     try {
-      await archiveProduct(id)
+      if (p.archived) {
+        await restoreProduct(p.id)
+        await logActivity({ actorId: user?.id, actorEmail, action: 'product.restored', entityType: 'product', entityId: p.id })
+        setMsg(lang === 'es' ? 'Producto restaurado (en borrador)' : 'Product restored (as draft)')
+      } else {
+        await archiveProduct(p.id)
+        await logActivity({ actorId: user?.id, actorEmail, action: 'product.archived', entityType: 'product', entityId: p.id })
+        setMsg(lang === 'es' ? 'Producto archivado' : 'Product archived')
+      }
       await load()
       refreshStore?.()
     } catch (ex) {
-      setErr(ex.message)
+      setErr(formatSupabaseError(ex))
+    }
+  }
+
+  const handleDelete = async (p) => {
+    setErr('')
+    try {
+      const imgs = Array.isArray(p.images) ? [...p.images] : []
+      await deleteProduct(p.id)
+      await Promise.allSettled(imgs.map((url) => removeUnusedStorageImage(url)))
+      await logActivity({ actorId: user?.id, actorEmail, action: 'product.deleted', entityType: 'product', entityId: p.id })
+      setConfirmDeleteId(null)
+      setMsg(lang === 'es' ? 'Producto eliminado definitivamente' : 'Product permanently deleted')
+      await load()
+      refreshStore?.()
+    } catch (ex) {
+      setErr(formatSupabaseError(ex))
+    }
+  }
+
+  const filterTabs = [
+    { id: 'active', es: 'Activos', en: 'Active' },
+    { id: 'published', es: 'Publicados', en: 'Published' },
+    { id: 'draft', es: 'Borradores', en: 'Drafts' },
+    { id: 'low', es: 'Stock bajo', en: 'Low stock' },
+    { id: 'archived', es: 'Archivados', en: 'Archived' },
+  ]
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex-1 min-w-[180px]">
+          <h1 className="font-display text-2xl font-semibold">
+            {lang === 'es' ? 'Productos e inventario' : 'Products & Inventory'}
+          </h1>
+          {!canEditFull && (
+            <p className="text-xs text-oak-500 mt-0.5">
+              {lang === 'es'
+                ? 'Modo inventario: puedes actualizar stock o marcar agotado.'
+                : 'Inventory mode: you can update stock or mark out of stock.'}
+            </p>
+          )}
+        </div>
+        {canEditFull && (
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setShowCats((v) => !v)} className="btn-secondary text-sm">
+              {lang === 'es' ? 'Categorías' : 'Categories'}
+            </button>
+            <button type="button" onClick={startNew} className="btn-primary text-sm">
+              <Plus className="w-4 h-4" />
+              {lang === 'es' ? 'Añadir producto' : 'Add product'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {showCats && canEditFull && (
+        <div className="rounded-2xl border border-oak-200 bg-white p-4 shadow-card space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold text-sm">{lang === 'es' ? 'Gestionar categorías' : 'Manage categories'}</h2>
+            <button type="button" onClick={() => setShowCats(false)} className="p-1 text-oak-500"><X className="w-4 h-4" /></button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {categories.map((c) => (
+              <span key={c.id || c.slug} className="inline-flex items-center gap-1.5 rounded-full border border-oak-200 bg-linen-50 px-3 py-1 text-xs">
+                <span>{lang === 'es' ? c.name_es : c.name_en}</span>
+                {c.id && (
+                  <button
+                    type="button"
+                    className="text-red-600 hover:text-red-800 ml-0.5"
+                    onClick={async () => {
+                      setErr('')
+                      try {
+                        await deleteCategory(c.id)
+                        await load()
+                        refreshStore?.()
+                      } catch (ex) {
+                        setErr(formatSupabaseError(ex))
+                      }
+                    }}
+                    title={lang === 'es' ? 'Eliminar categoría' : 'Delete category'}
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+          <form
+            className="flex flex-wrap gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              if (!catDraft.nameEs.trim() && !catDraft.nameEn.trim()) return
+              setErr('')
+              try {
+                await createCategory({
+                  nameEs: catDraft.nameEs || catDraft.nameEn,
+                  nameEn: catDraft.nameEn || catDraft.nameEs,
+                  sortOrder: categories.length + 1,
+                })
+                setCatDraft({ nameEs: '', nameEn: '' })
+                await load()
+                refreshStore?.()
+              } catch (ex) {
+                setErr(formatSupabaseError(ex))
+              }
+            }}
+          >
+            <input
+              className="input flex-1 min-w-[140px]"
+              placeholder={lang === 'es' ? 'Nombre ES (ej. Cabeceros)' : 'Name ES'}
+              value={catDraft.nameEs}
+              onChange={(e) => setCatDraft({ ...catDraft, nameEs: e.target.value })}
+            />
+            <input
+              className="input flex-1 min-w-[140px]"
+              placeholder={lang === 'es' ? 'Nombre EN (ej. Headboards)' : 'Name EN'}
+              value={catDraft.nameEn}
+              onChange={(e) => setCatDraft({ ...catDraft, nameEn: e.target.value })}
+            />
+            <button type="submit" className="btn-primary text-sm">
+              <Plus className="w-4 h-4" />
+              {lang === 'es' ? 'Crear' : 'Add'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {msg && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-sm text-emerald-800 flex items-center justify-between">
+          <span>{msg}</span>
+          <button type="button" onClick={() => setMsg('')} className="p-1 text-emerald-600"><X className="w-4 h-4" /></button>
+        </div>
+      )}
+      {err && (
+        <div className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-sm text-red-800">
+          {err}
+        </div>
+      )}
+
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-oak-400" />
+          <input
+            className="input pl-10"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={lang === 'es' ? 'Buscar por nombre, SKU, color…' : 'Search by name, SKU, colour…'}
+          />
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {filterTabs.map((ft) => (
+            <button
+              key={ft.id}
+              type="button"
+              onClick={() => setStatusFilter(ft.id)}
+              className={`px-3 py-2 rounded-xl text-xs font-medium min-h-[40px] border transition ${
+                statusFilter === ft.id
+                  ? 'bg-oak-800 text-white border-oak-800'
+                  : 'bg-white text-oak-700 border-oak-200 hover:bg-oak-50'
+              }`}
+            >
+              {lang === 'es' ? ft.es : ft.en}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {editing && canEditFull && (
+        <form onSubmit={save} className="rounded-2xl border border-oak-200 bg-white p-5 space-y-4 shadow-card">
+          <div className="flex items-center justify-between border-b border-oak-100 pb-3">
+            <h2 className="font-display text-lg font-semibold">
+              {editing === 'new'
+                ? lang === 'es' ? 'Nuevo producto' : 'New product'
+                : lang === 'es' ? 'Editar producto' : 'Edit product'}
+            </h2>
+            <button type="button" onClick={() => setEditing(null)} className="p-1.5 rounded-lg hover:bg-oak-50">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <label className="label">{lang === 'es' ? 'Nombre (Español)' : 'Name (Spanish)'} *</label>
+              <input
+                className="input"
+                required
+                placeholder="Cama Canapé Roble 150"
+                value={form.nameEs}
+                onChange={(e) => setForm({ ...form, nameEs: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">{lang === 'es' ? 'Nombre (Inglés)' : 'Name (English)'}</label>
+              <input
+                className="input"
+                placeholder="Oak Storage Bed 150"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label className="label">{lang === 'es' ? 'Categoría' : 'Category'}</label>
+              <select
+                className="input"
+                value={form.categoryId}
+                onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
+              >
+                <option value="">{lang === 'es' ? 'Sin categoría' : 'No category'}</option>
+                {categories.map((c) => (
+                  <option key={c.id || c.slug} value={c.id}>
+                    {lang === 'es' ? c.name_es : c.name_en}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label">SKU</label>
+              <input
+                className="input"
+                placeholder="BS-CAMA-150"
+                value={form.sku}
+                onChange={(e) => setForm({ ...form, sku: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label className="label">{lang === 'es' ? 'Precio (€)' : 'Price (€)'} *</label>
+              <input
+                className="input tabular-nums"
+                required
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="890"
+                value={form.price}
+                onChange={(e) => setForm({ ...form, price: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">{lang === 'es' ? 'Precio anterior (€ opcional)' : 'Compare-at price (€ optional)'}</label>
+              <input
+                className="input tabular-nums"
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="1050"
+                value={form.compareAt}
+                onChange={(e) => setForm({ ...form, compareAt: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label className="label">{lang === 'es' ? 'Stock disponible' : 'Stock'}</label>
+              <input
+                className="input tabular-nums"
+                type="number"
+                min="0"
+                value={form.stock}
+                onChange={(e) => setForm({ ...form, stock: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">{lang === 'es' ? 'Dimensiones' : 'Dimensions'}</label>
+              <input
+                className="input"
+                placeholder="200 × 150 × 40 cm"
+                value={form.dimensions}
+                onChange={(e) => setForm({ ...form, dimensions: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label className="label">{lang === 'es' ? 'Colores (separados por comas)' : 'Colours (comma-separated)'}</label>
+              <input
+                className="input"
+                placeholder="Roble, Arena, Grafito"
+                value={form.colors}
+                onChange={(e) => setForm({ ...form, colors: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">{lang === 'es' ? 'Medidas / Tallas (comas)' : 'Sizes (comma-separated)'}</label>
+              <input
+                className="input"
+                placeholder="135x190, 150x190, 180x200"
+                value={form.sizes}
+                onChange={(e) => setForm({ ...form, sizes: e.target.value })}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="label">{lang === 'es' ? 'Materiales' : 'Materials'}</label>
+              <input
+                className="input"
+                placeholder="Madera maciza de roble, tejido antimanchas"
+                value={form.materials}
+                onChange={(e) => setForm({ ...form, materials: e.target.value })}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="label">{lang === 'es' ? 'Descripción (Español)' : 'Description (Spanish)'}</label>
+              <textarea
+                className="input min-h-[80px]"
+                value={form.descriptionEs}
+                onChange={(e) => setForm({ ...form, descriptionEs: e.target.value })}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="label">{lang === 'es' ? 'Descripción (Inglés)' : 'Description (English)'}</label>
+              <textarea
+                className="input min-h-[80px]"
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+              />
+            </div>
+
+            <div className="sm:col-span-2 space-y-3">
+              <label className="label">
+                {lang === 'es'
+                  ? 'Galería de fotos (la primera es la portada)'
+                  : 'Photo gallery (first photo is the cover)'}
+              </label>
+
+              <label className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-oak-200 bg-oak-50/60 px-4 py-5 cursor-pointer hover:border-oak-400">
+                <Upload className="w-5 h-5 text-oak-600" />
+                <span className="text-sm font-medium text-oak-800">
+                  {uploading
+                    ? lang === 'es' ? 'Subiendo imágenes…' : 'Uploading images…'
+                    : lang === 'es' ? 'Subir fotos desde tu dispositivo' : 'Upload photos from your device'}
+                </span>
+                <span className="text-xs text-oak-500">JPG, PNG, WebP · Máx 5 MB</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  disabled={uploading}
+                  className="hidden"
+                  onChange={async (e) => {
+                    const files = e.target.files
+                    if (!files?.length) return
+                    setErr('')
+                    setUploading(true)
+                    try {
+                      const { urls, errors } = await uploadProductImages(files, editing === 'new' ? 'new' : editing)
+                      setForm((prev) => ({ ...prev, images: [...prev.images, ...urls] }))
+                      if (errors.length) setErr(errors.map((x) => `${x.name}: ${x.error}`).join('; '))
+                    } catch (ex) {
+                      setErr(formatSupabaseError(ex))
+                    } finally {
+                      setUploading(false)
+                      e.target.value = ''
+                    }
+                  }}
+                />
+              </label>
+
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  className="input flex-1"
+                  value={urlDraft}
+                  onChange={(e) => setUrlDraft(e.target.value)}
+                  placeholder={lang === 'es' ? 'O pega una URL de imagen https://…' : 'Or paste an image URL https://…'}
+                />
+                <button type="button" onClick={addImageUrl} className="btn-secondary text-sm">
+                  {lang === 'es' ? 'Añadir URL' : 'Add URL'}
+                </button>
+              </div>
+
+              {form.images.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {form.images.map((url, idx) => (
+                    <div key={`${url}-${idx}`} className="rounded-xl border border-oak-200 bg-linen-50 overflow-hidden">
+                      <div className="relative aspect-[4/3] bg-oak-50">
+                        <AdminThumb src={url} alt={`Foto ${idx + 1}`} />
+                        {idx === 0 && (
+                          <span className="absolute top-1.5 left-1.5 bg-oak-900/85 text-white text-[10px] font-medium px-2 py-0.5 rounded-full">
+                            {lang === 'es' ? 'Portada' : 'Cover'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="p-1.5 flex items-center justify-between gap-1 bg-white border-t border-oak-100">
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveImage(idx, -1)}
+                            className="p-1 rounded hover:bg-oak-50 disabled:opacity-30"
+                            title={lang === 'es' ? 'Mover a la izquierda' : 'Move left'}
+                          >
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === form.images.length - 1}
+                            onClick={() => moveImage(idx, 1)}
+                            className="p-1 rounded hover:bg-oak-50 disabled:opacity-30"
+                            title={lang === 'es' ? 'Mover a la derecha' : 'Move right'}
+                          >
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <label className="text-[11px] font-medium text-oak-700 hover:text-oak-900 cursor-pointer px-1.5 py-0.5 rounded hover:bg-oak-50">
+                          {lang === 'es' ? 'Cambiar' : 'Replace'}
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0]
+                              replaceImageAt(idx, file)
+                              e.target.value = ''
+                            }}
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={() => removeImageAt(idx)}
+                          className="p-1 rounded text-red-600 hover:bg-red-50"
+                          title={lang === 'es' ? 'Quitar imagen' : 'Remove image'}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-6 pt-1 text-sm">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.published}
+                onChange={(e) => setForm({ ...form, published: e.target.checked })}
+              />
+              {lang === 'es' ? 'Publicado en tienda' : 'Published in store'}
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.featured}
+                onChange={(e) => setForm({ ...form, featured: e.target.checked })}
+              />
+              {lang === 'es' ? 'Destacado en portada' : 'Featured on homepage'}
+            </label>
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-2">
+            <button type="submit" disabled={saving || uploading} className="btn-primary text-sm">
+              <Check className="w-4 h-4" />
+              {saving
+                ? lang === 'es' ? 'Guardando…' : 'Saving…'
+                : lang === 'es' ? 'Guardar producto' : 'Save product'}
+            </button>
+            <button type="button" className="btn-secondary text-sm" onClick={() => setEditing(null)}>
+              {lang === 'es' ? 'Cancelar' : 'Cancel'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="space-y-2.5">
+        {loading && <p className="text-sm text-oak-400">{lang === 'es' ? 'Cargando catálogo…' : 'Loading catalog…'}</p>}
+
+        {filtered.map((p) => {
+          const draftVal = stockDrafts[p.id] !== undefined ? stockDrafts[p.id] : p.stock
+          const isLow = p.stock > 0 && p.stock < 3
+          return (
+            <div
+              key={p.id}
+              className="rounded-2xl border border-oak-100 bg-white p-3.5 flex flex-wrap items-center gap-3.5 shadow-card"
+            >
+              <div className="w-14 h-14 rounded-xl bg-oak-50 overflow-hidden shrink-0 border border-oak-100">
+                <AdminThumb src={p.images?.[0]} alt={p.nameEs || p.name} />
+              </div>
+
+              <div className="flex-1 min-w-[180px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-semibold text-sm text-oak-900">{lang === 'es' ? p.nameEs || p.name : p.name || p.nameEs}</p>
+                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-oak-100 text-oak-700">
+                    {catLabel(p.categoryId, p.category)}
+                  </span>
+                  {p.archived ? (
+                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-stone-200 text-stone-700">
+                      {lang === 'es' ? 'Archivado' : 'Archived'}
+                    </span>
+                  ) : p.published ? (
+                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                      {lang === 'es' ? 'Publicado' : 'Live'}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                      {lang === 'es' ? 'Borrador' : 'Draft'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-oak-500 mt-1 tabular-nums">
+                  {formatPrice(p.price)}
+                  {p.compareAt && p.compareAt > p.price && (
+                    <span className="line-through ml-1.5 text-oak-400">{formatPrice(p.compareAt)}</span>
+                  )}
+                  {' · '}
+                  Stock: <span className={p.stock === 0 ? 'text-red-600 font-semibold' : isLow ? 'text-amber-700 font-semibold' : ''}>{p.stock}</span>
+                  {p.sku ? ` · SKU ${p.sku}` : ''}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    min="0"
+                    aria-label="Stock"
+                    className="w-20 input py-1.5 tabular-nums text-center"
+                    value={draftVal}
+                    onChange={(e) => setStockDrafts({ ...stockDrafts, [p.id]: e.target.value })}
+                  />
+                  {String(draftVal) !== String(p.stock) && (
+                    <button
+                      type="button"
+                      onClick={() => applyStock(p, draftVal)}
+                      className="btn-primary text-xs px-3 py-1.5 min-h-[38px]"
+                    >
+                      OK
+                    </button>
+                  )}
+                </div>
+
+                {p.stock > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => applyStock(p, 0)}
+                    className="btn-secondary text-xs px-3 py-1.5 min-h-[38px]"
+                  >
+                    {lang === 'es' ? 'Agotado' : 'Set 0'}
+                  </button>
+                )}
+
+                {canEditFull && (
+                  <>
+                    <button
+                      type="button"
+                      className="p-2.5 rounded-xl border border-oak-200 hover:bg-oak-50"
+                      onClick={() => startEdit(p)}
+                      title={lang === 'es' ? 'Editar' : 'Edit'}
+                    >
+                      <Pencil className="w-4 h-4 text-oak-700" />
+                    </button>
+
+                    <button
+                      type="button"
+                      className="p-2.5 rounded-xl border border-oak-200 hover:bg-oak-50"
+                      onClick={() => toggleArchive(p)}
+                      title={p.archived ? (lang === 'es' ? 'Restaurar' : 'Restore') : lang === 'es' ? 'Archivar' : 'Archive'}
+                    >
+                      {p.archived ? <RotateCcw className="w-4 h-4 text-oak-700" /> : <Archive className="w-4 h-4 text-oak-700" />}
+                    </button>
+
+                    {confirmDeleteId === p.id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(p)}
+                          className="px-2.5 py-2 rounded-xl bg-red-600 text-white text-xs font-medium hover:bg-red-700"
+                        >
+                          {lang === 'es' ? 'Confirmar' : 'Confirm'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-2 rounded-xl border border-oak-200 text-xs"
+                        >
+                          {lang === 'es' ? 'No' : 'No'}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="p-2.5 rounded-xl border border-red-200 text-red-600 hover:bg-red-50"
+                        onClick={() => setConfirmDeleteId(p.id)}
+                        title={lang === 'es' ? 'Eliminar definitivamente' : 'Delete permanently'}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          )
+        })}
+
+        {!loading && !filtered.length && (
+          <div className="rounded-2xl border border-oak-100 bg-white p-10 text-center text-sm text-oak-500">
+            {lang === 'es'
+              ? 'No hay productos en esta vista.'
+              : 'No products in this view.'}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function OrdersPanel({ lang, user }) {
+  const [orders, setOrders] = useState([])
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [err, setErr] = useState('')
+  const [loading, setLoading] = useState(true)
+
+  const actorEmail = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || null
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setErr('')
+    try {
+      setOrders(await fetchOrders())
+    } catch (e) {
+      setErr(formatSupabaseError(e))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const filtered = useMemo(
+    () => (statusFilter === 'all' ? orders : orders.filter((o) => o.status === statusFilter)),
+    [orders, statusFilter]
+  )
+
+  const setStatus = async (order, status) => {
+    setErr('')
+    try {
+      await updateOrderStatus(order.id, status)
+      await logActivity({
+        actorId: user?.id,
+        actorEmail,
+        action: 'order.status_updated',
+        entityType: 'order',
+        entityId: order.id,
+        meta: { order_number: order.order_number, status },
+      })
+      await load()
+    } catch (e) {
+      setErr(formatSupabaseError(e))
     }
   }
 
@@ -429,229 +1355,364 @@ function ProductsPanel({ lang, user, refreshStore }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="font-display text-2xl font-semibold flex-1">
-          {lang === 'es' ? 'Productos' : 'Products'}
+          {lang === 'es' ? 'Pedidos' : 'Orders'}
         </h1>
-        <button type="button" onClick={startNew} className="btn-primary text-sm">
-          <Plus className="w-4 h-4" />
-          {lang === 'es' ? 'Añadir' : 'Add product'}
+        <button type="button" onClick={load} className="btn-secondary text-sm">
+          <RefreshCw className="w-4 h-4" />
+          {lang === 'es' ? 'Actualizar' : 'Refresh'}
         </button>
       </div>
 
-      {msg && <p className="text-sm text-emerald-700">{msg}</p>}
-      {err && <p className="text-sm text-red-600">{err}</p>}
-
-      <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-oak-400" />
-        <input
-          className="input pl-10"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder={lang === 'es' ? 'Buscar…' : 'Search…'}
-        />
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          onClick={() => setStatusFilter('all')}
+          className={`px-3 py-1.5 rounded-full text-xs font-medium border ${
+            statusFilter === 'all' ? 'bg-oak-800 text-white border-oak-800' : 'bg-white text-oak-700 border-oak-200'
+          }`}
+        >
+          {lang === 'es' ? 'Todos' : 'All'} ({orders.length})
+        </button>
+        {ORDER_STATUSES.map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => setStatusFilter(s)}
+            className={`px-3 py-1.5 rounded-full text-xs font-medium border ${
+              statusFilter === s ? 'bg-oak-800 text-white border-oak-800' : 'bg-white text-oak-700 border-oak-200'
+            }`}
+          >
+            {lang === 'es' ? STATUS_LABELS[s].es : STATUS_LABELS[s].en}
+          </button>
+        ))}
       </div>
 
-      {editing && (
-        <form onSubmit={save} className="rounded-2xl border border-oak-100 bg-white p-4 space-y-3 shadow-card">
-          <div className="grid sm:grid-cols-2 gap-3">
-            <input className="input" required placeholder="Name EN" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            <input className="input" placeholder="Nombre ES" value={form.nameEs} onChange={(e) => setForm({ ...form, nameEs: e.target.value })} />
-            <input className="input" required type="number" placeholder="Price €" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
-            <input className="input" type="number" placeholder="Stock" value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} />
-            <input className="input sm:col-span-2" placeholder="Colors (comma)" value={form.colors} onChange={(e) => setForm({ ...form, colors: e.target.value })} />
-            <textarea className="input sm:col-span-2 min-h-[70px]" placeholder="Description EN" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-            <textarea className="input sm:col-span-2 min-h-[70px]" placeholder="Descripción ES" value={form.descriptionEs} onChange={(e) => setForm({ ...form, descriptionEs: e.target.value })} />
-            <div className="sm:col-span-2 space-y-2">
-              <label className="label">{lang === 'es' ? 'Fotos del producto' : 'Product photos'}</label>
-              <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-oak-200 bg-oak-50/50 px-4 py-6 cursor-pointer hover:border-oak-400 min-h-[100px]">
-                <span className="text-sm font-medium text-oak-800">+ {lang === 'es' ? 'Añadir fotos' : 'Add photos'}</span>
-                <span className="text-xs text-oak-500">{lang === 'es' ? 'Varias a la vez · JPG/PNG/WebP' : 'Multiple · JPG/PNG/WebP'}</span>
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  multiple
-                  className="hidden"
-                  onChange={async (e) => {
-                    const files = e.target.files
-                    if (!files?.length) return
-                    setErr('')
-                    setMsg(lang === 'es' ? 'Subiendo…' : 'Uploading…')
-                    try {
-                      const { urls, errors } = await uploadProductImages(files, editing === 'new' ? 'new' : editing)
-                      const prev = form.images ? form.images.split('\n').filter(Boolean) : []
-                      setForm({ ...form, images: [...prev, ...urls].join('\n') })
-                      if (errors.length) setErr(errors.map((x) => x.name + ': ' + x.error).join('; '))
-                      else setMsg(lang === 'es' ? 'Fotos subidas' : 'Photos uploaded')
-                    } catch (ex) {
-                      setErr(ex.message)
-                    }
-                    e.target.value = ''
-                  }}
-                />
-              </label>
-              {form.images && (
-                <div className="flex flex-wrap gap-2">
-                  {form.images.split('\n').filter(Boolean).map((url, i) => (
-                    <div key={url + i} className="relative w-16 h-16 rounded-lg overflow-hidden border border-oak-100">
-                      <img src={url} alt="" className="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        className="absolute top-0 right-0 bg-black/60 text-white text-[10px] px-1"
-                        onClick={() => {
-                          const list = form.images.split('\n').filter(Boolean).filter((_, j) => j !== i)
-                          setForm({ ...form, images: list.join('\n') })
-                        }}
-                      >
-                        ×
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="flex gap-4 text-sm">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={form.featured} onChange={(e) => setForm({ ...form, featured: e.target.checked })} /> Featured</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={form.published} onChange={(e) => setForm({ ...form, published: e.target.checked })} /> Published</label>
-          </div>
-          <div className="flex gap-2">
-            <button type="submit" className="btn-primary text-sm">{lang === 'es' ? 'Guardar' : 'Save'}</button>
-            <button type="button" className="btn-secondary text-sm" onClick={() => setEditing(null)}>Cancel</button>
-          </div>
-        </form>
-      )}
+      {err && <p className="text-sm text-red-600">{err}</p>}
+      {loading && <p className="text-sm text-oak-400">{lang === 'es' ? 'Cargando pedidos…' : 'Loading orders…'}</p>}
 
-      <div className="space-y-2">
-        {loading && <p className="text-sm text-oak-400">Loading…</p>}
-        {filtered.map((p) => (
-          <div key={p.id} className="rounded-2xl border border-oak-100 bg-white p-3 flex flex-wrap items-center gap-3 shadow-card">
-            <div className="w-12 h-12 rounded-lg bg-oak-50 overflow-hidden shrink-0">
-              {p.images?.[0] && <img src={p.images[0]} alt="" className="w-full h-full object-cover" />}
+      <div className="space-y-3">
+        {filtered.map((o) => {
+          const badge = STATUS_LABELS[o.status] || { es: o.status, en: o.status, cls: 'bg-oak-100 text-oak-700' }
+          return (
+            <div key={o.id} className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card space-y-3">
+              <div className="flex flex-wrap justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <p className="font-semibold text-sm text-oak-900">{o.order_number}</p>
+                    <span className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full ${badge.cls}`}>
+                      {lang === 'es' ? badge.es : badge.en}
+                    </span>
+                  </div>
+                  <p className="text-xs text-oak-600 mt-1">
+                    {o.customer_name} · {o.customer_phone}
+                    {o.customer_email ? ` · ${o.customer_email}` : ''}
+                  </p>
+                  <p className="text-xs text-oak-500 mt-0.5">{o.delivery_address}</p>
+                  {o.notes && <p className="text-xs text-oak-500 italic mt-0.5">“{o.notes}”</p>}
+                </div>
+                <div className="text-right">
+                  <p className="font-display text-xl font-semibold text-oak-900 tabular-nums">
+                    {formatPrice((o.total_cents || 0) / 100)}
+                  </p>
+                  <p className="text-xs text-oak-400 tabular-nums mt-0.5">
+                    {new Date(o.created_at).toLocaleString()}
+                  </p>
+                </div>
+              </div>
+
+              <ul className="text-xs text-oak-700 bg-linen-50 rounded-xl p-3 space-y-1">
+                {(o.order_items || []).map((it) => {
+                  const opts = [it.color, it.size].filter(Boolean).join(' · ')
+                  return (
+                    <li key={it.id} className="flex justify-between gap-2">
+                      <span>
+                        {it.product_name} ×{it.quantity}
+                        {opts ? ` (${opts})` : ''}
+                      </span>
+                      <span className="font-medium tabular-nums">{formatPrice((it.line_total_cents || 0) / 100)}</span>
+                    </li>
+                  )
+                })}
+              </ul>
+
+              <div className="flex flex-wrap gap-3 items-center pt-1">
+                <select
+                  className="input py-1.5 text-sm w-auto"
+                  value={o.status}
+                  onChange={(e) => setStatus(o, e.target.value)}
+                >
+                  {ORDER_STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {lang === 'es' ? STATUS_LABELS[s].es : STATUS_LABELS[s].en}
+                    </option>
+                  ))}
+                </select>
+                <a
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-oak-700 hover:text-oak-900 underline"
+                  href={`https://wa.me/${String(o.customer_phone || '').replace(/\D/g, '')}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  WhatsApp
+                </a>
+              </div>
             </div>
-            <div className="flex-1 min-w-[120px]">
-              <p className="font-medium text-sm">{p.nameEs || p.name}</p>
-              <p className="text-xs text-oak-500">
-                {formatPrice(p.price)} · stock {p.stock}
-                {p.stock < 3 ? ' ⚠' : ''} · {p.published ? 'live' : 'hidden'}
-              </p>
-            </div>
-            <input
-              type="number"
-              className="w-20 input py-1"
-              value={p.stock}
-              onChange={(e) => setStock(p.id, parseInt(e.target.value, 10) || 0)}
-            />
-            <button type="button" className="p-2 rounded-lg hover:bg-oak-50" onClick={() => startEdit(p)}>
-              <Pencil className="w-4 h-4" />
-            </button>
-            <button type="button" className="p-2 rounded-lg hover:bg-red-50 text-red-600" onClick={() => remove(p.id)}>
-              <Trash2 className="w-4 h-4" />
-            </button>
-          </div>
-        ))}
+          )
+        })}
+
         {!loading && !filtered.length && (
-          <p className="text-center text-sm text-oak-400 py-10">
-            {lang === 'es' ? 'Sin productos. Añade el primero.' : 'No products. Add the first one.'}
-          </p>
+          <div className="rounded-2xl border border-oak-100 bg-white p-10 text-center text-sm text-oak-500">
+            {lang === 'es' ? 'Aún no hay pedidos en esta vista.' : 'No orders in this view yet.'}
+          </div>
         )}
       </div>
     </div>
   )
 }
 
-function OrdersPanel({ lang }) {
-  const [orders, setOrders] = useState([])
-  const [err, setErr] = useState('')
+function CustomersPanel({ lang }) {
+  const [data, setData] = useState({ customersFromOrders: [], registeredProfiles: [] })
   const [loading, setLoading] = useState(true)
+  const [err, setErr] = useState('')
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true)
+    setErr('')
     try {
-      setOrders(await fetchOrders())
+      setData(await fetchCustomersOverview())
     } catch (e) {
-      setErr(e.message)
+      setErr(formatSupabaseError(e))
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     load()
+  }, [load])
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="font-display text-2xl font-semibold">{lang === 'es' ? 'Clientes' : 'Customers'}</h1>
+        <button type="button" onClick={load} className="btn-secondary text-sm">
+          <RefreshCw className="w-4 h-4" />
+          {lang === 'es' ? 'Actualizar' : 'Refresh'}
+        </button>
+      </div>
+
+      {err && <p className="text-sm text-red-600">{err}</p>}
+      {loading && <p className="text-sm text-oak-400">{lang === 'es' ? 'Cargando clientes…' : 'Loading customers…'}</p>}
+
+      <div className="space-y-3">
+        {data.customersFromOrders.map((c) => (
+          <div key={c.key} className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card flex flex-wrap justify-between gap-3">
+            <div>
+              <p className="font-semibold text-sm text-oak-900">{c.name}</p>
+              <p className="text-xs text-oak-600 mt-0.5">
+                {c.phone}
+                {c.email ? ` · ${c.email}` : ''}
+              </p>
+              {c.address && <p className="text-xs text-oak-500 mt-0.5">{c.address}</p>}
+            </div>
+            <div className="text-right tabular-nums">
+              <p className="font-semibold text-sm text-oak-900">{formatPrice(c.totalCents / 100)}</p>
+              <p className="text-xs text-oak-500">
+                {c.ordersCount} {lang === 'es' ? (c.ordersCount === 1 ? 'pedido' : 'pedidos') : c.ordersCount === 1 ? 'order' : 'orders'} · {c.lastOrderNumber}
+              </p>
+            </div>
+          </div>
+        ))}
+        {!loading && data.customersFromOrders.length === 0 && (
+          <div className="rounded-2xl border border-oak-100 bg-white p-10 text-center text-sm text-oak-500">
+            {lang === 'es' ? 'Aún no hay clientes registrados en pedidos.' : 'No order customers recorded yet.'}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function DeliveriesPanel({ lang, user }) {
+  const [deliveries, setDeliveries] = useState([])
+  const [orders, setOrders] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [err, setErr] = useState('')
+  const [msg, setMsg] = useState('')
+  const [form, setForm] = useState({
+    orderId: '',
+    address: '',
+    scheduledFor: '',
+    notes: '',
+  })
+
+  const actorEmail = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || null
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setErr('')
+    try {
+      const [d, o] = await Promise.all([fetchDeliveries(), fetchOrders({ limit: 50 })])
+      setDeliveries(d)
+      setOrders(o)
+    } catch (e) {
+      setErr(formatSupabaseError(e))
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
-  const setStatus = async (id, status) => {
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const onOrderSelect = (orderId) => {
+    const found = orders.find((o) => o.id === orderId)
+    setForm((prev) => ({
+      ...prev,
+      orderId,
+      address: found?.delivery_address || prev.address,
+    }))
+  }
+
+  const handleCreate = async (e) => {
+    e.preventDefault()
+    setErr('')
+    setMsg('')
     try {
-      await updateOrderStatus(id, status)
+      const created = await createDelivery(form)
+      await logActivity({
+        actorId: user?.id,
+        actorEmail,
+        action: 'delivery.created',
+        entityType: 'delivery',
+        entityId: created?.id,
+      })
+      setForm({ orderId: '', address: '', scheduledFor: '', notes: '' })
+      setMsg(lang === 'es' ? 'Entrega programada' : 'Delivery scheduled')
       await load()
-    } catch (e) {
-      setErr(e.message)
+    } catch (ex) {
+      setErr(formatSupabaseError(ex))
+    }
+  }
+
+  const handleStatus = async (delivery, status) => {
+    setErr('')
+    try {
+      await updateDelivery(delivery.id, { status })
+      await logActivity({
+        actorId: user?.id,
+        actorEmail,
+        action: 'delivery.status_updated',
+        entityType: 'delivery',
+        entityId: delivery.id,
+        meta: { status },
+      })
+      await load()
+    } catch (ex) {
+      setErr(formatSupabaseError(ex))
     }
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3">
-        <h1 className="font-display text-2xl font-semibold flex-1">
-          {lang === 'es' ? 'Pedidos' : 'Orders'}
-        </h1>
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="font-display text-2xl font-semibold">{lang === 'es' ? 'Entregas locales' : 'Local deliveries'}</h1>
         <button type="button" onClick={load} className="btn-secondary text-sm">
-          <RefreshCw className="w-4 h-4" /> Refresh
+          <RefreshCw className="w-4 h-4" />
+          {lang === 'es' ? 'Actualizar' : 'Refresh'}
         </button>
       </div>
+
       {err && <p className="text-sm text-red-600">{err}</p>}
-      {loading && <p className="text-sm text-oak-400">Loading…</p>}
-      <div className="space-y-3">
-        {orders.map((o) => (
-          <div key={o.id} className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card">
-            <div className="flex flex-wrap justify-between gap-2 mb-2">
-              <div>
-                <p className="font-semibold text-sm">{o.order_number}</p>
-                <p className="text-xs text-oak-500">
-                  {o.customer_name} · {o.customer_phone}
-                </p>
-              </div>
-              <p className="font-semibold">{formatPrice((o.total_cents || 0) / 100)}</p>
-            </div>
-            <p className="text-xs text-oak-500 mb-2">{o.delivery_address}</p>
-            <ul className="text-xs text-oak-600 mb-3 space-y-0.5">
-              {(o.order_items || []).map((it) => (
-                <li key={it.id}>
-                  {it.product_name} ×{it.quantity}
-                  {it.color ? ` (${it.color})` : ''} — {formatPrice((it.line_total_cents || 0) / 100)}
-                </li>
+      {msg && <p className="text-sm text-emerald-700">{msg}</p>}
+
+      <form onSubmit={handleCreate} className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card space-y-3">
+        <h2 className="font-semibold text-sm">{lang === 'es' ? 'Programar nueva entrega' : 'Schedule new delivery'}</h2>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label className="label">{lang === 'es' ? 'Pedido asociado (opcional)' : 'Linked order (optional)'}</label>
+            <select
+              className="input"
+              value={form.orderId}
+              onChange={(e) => onOrderSelect(e.target.value)}
+            >
+              <option value="">{lang === 'es' ? 'Seleccionar pedido…' : 'Select order…'}</option>
+              {orders.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.order_number} · {o.customer_name}
+                </option>
               ))}
-            </ul>
-            <div className="flex flex-wrap gap-2 items-center">
-              <select
-                className="input py-1.5 text-sm w-auto"
-                value={o.status}
-                onChange={(e) => setStatus(o.id, e.target.value)}
-              >
-                {['pending', 'confirmed', 'processing', 'ready_for_delivery', 'dispatched', 'completed', 'cancelled'].map(
-                  (s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  )
-                )}
-              </select>
-              <a
-                className="text-sm text-oak-700 underline"
-                href={`https://wa.me/${String(o.customer_phone || '').replace(/\D/g, '')}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                WhatsApp
-              </a>
-              <span className="text-xs text-oak-400 ml-auto">
-                {new Date(o.created_at).toLocaleString()}
-              </span>
+            </select>
+          </div>
+          <div>
+            <label className="label">{lang === 'es' ? 'Fecha prevista' : 'Scheduled date'}</label>
+            <input
+              type="date"
+              className="input"
+              value={form.scheduledFor}
+              onChange={(e) => setForm({ ...form, scheduledFor: e.target.value })}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="label">{lang === 'es' ? 'Dirección de entrega' : 'Delivery address'} *</label>
+            <input
+              required
+              className="input"
+              value={form.address}
+              onChange={(e) => setForm({ ...form, address: e.target.value })}
+              placeholder="C/ Ejemplo 14, Orihuela Costa"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="label">{lang === 'es' ? 'Notas de reparto' : 'Delivery notes'}</label>
+            <input
+              className="input"
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              placeholder={lang === 'es' ? 'Llamar 30 min antes · montaje incluido' : 'Call 30m before · assembly included'}
+            />
+          </div>
+        </div>
+        <button type="submit" className="btn-primary text-sm">
+          <Plus className="w-4 h-4" />
+          {lang === 'es' ? 'Programar entrega' : 'Schedule delivery'}
+        </button>
+      </form>
+
+      {loading && <p className="text-sm text-oak-400">{lang === 'es' ? 'Cargando entregas…' : 'Loading deliveries…'}</p>}
+
+      <div className="space-y-3">
+        {deliveries.map((d) => (
+          <div key={d.id} className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-semibold text-sm text-oak-900">
+                {d.orders?.order_number ? `${d.orders.order_number} · ${d.orders.customer_name}` : lang === 'es' ? 'Entrega directa' : 'Direct delivery'}
+              </p>
+              <p className="text-xs text-oak-600 mt-0.5">{d.address}</p>
+              <p className="text-xs text-oak-500 mt-0.5">
+                {d.scheduled_for ? `${lang === 'es' ? 'Fecha' : 'Date'}: ${d.scheduled_for}` : lang === 'es' ? 'Sin fecha asignada' : 'No date set'}
+                {d.notes ? ` · ${d.notes}` : ''}
+              </p>
             </div>
+            <select
+              className="input py-1.5 text-sm w-auto"
+              value={d.status || 'scheduled'}
+              onChange={(e) => handleStatus(d, e.target.value)}
+            >
+              {DELIVERY_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {lang === 'es' ? DELIVERY_LABELS[s].es : DELIVERY_LABELS[s].en}
+                </option>
+              ))}
+            </select>
           </div>
         ))}
-        {!loading && !orders.length && (
-          <p className="text-sm text-oak-400 text-center py-10">
-            {lang === 'es' ? 'Aún no hay pedidos.' : 'No orders yet.'}
-          </p>
+        {!loading && deliveries.length === 0 && (
+          <div className="rounded-2xl border border-oak-100 bg-white p-10 text-center text-sm text-oak-500">
+            {lang === 'es' ? 'Sin entregas programadas todavía.' : 'No deliveries scheduled yet.'}
+          </div>
         )}
       </div>
     </div>
@@ -663,19 +1724,44 @@ function EmployeesPanel({ lang, user }) {
   const [err, setErr] = useState('')
   const [info, setInfo] = useState('')
 
-  const load = async () => {
+  const actorEmail = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || null
+
+  const load = useCallback(async () => {
+    setErr('')
     try {
-      setList(await fetchStaffList())
+      setList(await fetchAllProfilesForAdmin())
     } catch (e) {
-      setErr(e.message)
+      setErr(formatSupabaseError(e))
     }
-  }
+  }, [])
 
   useEffect(() => {
     load()
-  }, [])
+  }, [load])
+
+  const changeRole = async (targetUser, newRole) => {
+    setErr('')
+    setInfo('')
+    try {
+      await setStaffRole(targetUser.id, newRole)
+      await logActivity({
+        actorId: user?.id,
+        actorEmail,
+        action: 'staff.role_updated',
+        entityType: 'profile',
+        entityId: targetUser.id,
+        meta: { role: newRole },
+      })
+      setInfo(lang === 'es' ? 'Rol actualizado' : 'Role updated')
+      await load()
+    } catch (e) {
+      setErr(formatSupabaseError(e))
+    }
+  }
 
   const togglePerm = async (userId, key, value) => {
+    setErr('')
+    setInfo('')
     const row = list.find((x) => x.id === userId)
     const perms = {
       products: row?.permissions?.products,
@@ -688,59 +1774,108 @@ function EmployeesPanel({ lang, user }) {
     }
     try {
       await upsertStaffPermissions(userId, perms, user?.id)
+      await logActivity({
+        actorId: user?.id,
+        actorEmail,
+        action: 'staff.permissions_updated',
+        entityType: 'profile',
+        entityId: userId,
+        meta: { [key]: value },
+      })
       await load()
       setInfo(lang === 'es' ? 'Permisos actualizados' : 'Permissions updated')
     } catch (e) {
-      setErr(e.message + ' — owner profile + RLS required')
+      setErr(formatSupabaseError(e))
     }
+  }
+
+  const permLabels = {
+    products: { es: 'Productos', en: 'Products' },
+    inventory: { es: 'Inventario', en: 'Inventory' },
+    orders: { es: 'Pedidos', en: 'Orders' },
+    customers: { es: 'Clientes', en: 'Customers' },
+    deliveries: { es: 'Entregas', en: 'Deliveries' },
+    website: { es: 'Ajustes web', en: 'Settings' },
   }
 
   return (
     <div className="space-y-4">
       <h1 className="font-display text-2xl font-semibold">
-        {lang === 'es' ? 'Empleados' : 'Employees'}
+        {lang === 'es' ? 'Equipo y permisos' : 'Team & permissions'}
       </h1>
+
       <div className="rounded-2xl border border-oak-100 bg-white p-4 text-sm text-oak-600 shadow-card">
-        <p className="font-medium text-oak-900 mb-1">
-          {lang === 'es' ? 'Cómo invitar (Clerk)' : 'How to invite (Clerk)'}
+        <p className="font-semibold text-oak-900 mb-1.5">
+          {lang === 'es' ? 'Cómo añadir un nuevo empleado' : 'How to add a new staff member'}
         </p>
-        <ol className="list-decimal pl-4 space-y-1">
-          <li>{lang === 'es' ? 'Dashboard Clerk → Users → Invite' : 'Clerk Dashboard → Users → Invite'}</li>
-          <li>{lang === 'es' ? 'El empleado acepta y entra en /admin' : 'Employee accepts and opens /admin'}</li>
+        <ol className="list-decimal pl-5 space-y-1">
           <li>
             {lang === 'es'
-              ? 'Aquí el propietario marca permisos (products, orders…)'
-              : 'Here the owner toggles permissions (products, orders…)'}
+              ? 'En Clerk Dashboard → Users → Invite, envía invitación al email del empleado (o pídele que inicie sesión en /admin).'
+              : 'In Clerk Dashboard → Users → Invite, invite the employee email (or ask them to sign in at /admin).'}
+          </li>
+          <li>
+            {lang === 'es'
+              ? 'Su cuenta aparecerá abajo como "customer". Pulsa "Hacer empleado" para darle acceso.'
+              : 'Their account appears below as "customer". Click "Make staff" to grant access.'}
+          </li>
+          <li>
+            {lang === 'es'
+              ? 'Activa exactamente los módulos que necesita (ej. solo Inventario o Pedidos).'
+              : 'Toggle the exact modules they need (e.g. Inventory or Orders only).'}
           </li>
         </ol>
-        <p className="mt-2 text-xs text-oak-400">
-          {lang === 'es'
-            ? 'Invitaciones por email usan la API de Clerk (sin secret key en el navegador).'
-            : 'Email invites use Clerk’s dashboard/API (no secret key in the browser).'}
-        </p>
       </div>
+
       {err && <p className="text-sm text-red-600">{err}</p>}
       {info && <p className="text-sm text-emerald-700">{info}</p>}
+
       <div className="space-y-3">
         {list.map((p) => (
-          <div key={p.id} className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card">
-            <div className="flex justify-between gap-2 mb-2">
+          <div key={p.id} className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="font-semibold text-sm">{p.full_name || p.email || p.id}</p>
-                <p className="text-xs text-oak-500">{p.email}</p>
+                <p className="font-semibold text-sm text-oak-900">{p.full_name || p.email || p.id}</p>
+                <p className="text-xs text-oak-500">
+                  {p.email || '—'} · <span className="font-mono text-[11px]">{p.id}</span>
+                </p>
               </div>
-              <span className="text-xs font-semibold uppercase chip">{p.role}</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold uppercase chip">{p.role}</span>
+                {p.role === 'customer' && (
+                  <button
+                    type="button"
+                    onClick={() => changeRole(p, 'staff')}
+                    className="btn-primary text-xs px-3 py-1.5 min-h-[36px]"
+                  >
+                    {lang === 'es' ? 'Hacer empleado' : 'Make staff'}
+                  </button>
+                )}
+                {p.role === 'staff' && (
+                  <button
+                    type="button"
+                    onClick={() => changeRole(p, 'customer')}
+                    className="btn-secondary text-xs px-3 py-1.5 min-h-[36px]"
+                  >
+                    {lang === 'es' ? 'Revocar acceso' : 'Revoke access'}
+                  </button>
+                )}
+              </div>
             </div>
+
             {p.role === 'staff' && (
-              <div className="flex flex-wrap gap-2 text-xs">
-                {['products', 'inventory', 'orders', 'customers', 'deliveries', 'website'].map((k) => (
-                  <label key={k} className="flex items-center gap-1 border border-oak-100 rounded-full px-2 py-1">
+              <div className="flex flex-wrap gap-2 text-xs pt-1 border-t border-oak-50">
+                {Object.keys(permLabels).map((k) => (
+                  <label
+                    key={k}
+                    className="flex items-center gap-1.5 border border-oak-200 rounded-full px-3 py-1.5 cursor-pointer hover:bg-oak-50"
+                  >
                     <input
                       type="checkbox"
                       checked={!!p.permissions?.[k]}
                       onChange={(e) => togglePerm(p.id, k, e.target.checked)}
                     />
-                    {k}
+                    {lang === 'es' ? permLabels[k].es : permLabels[k].en}
                   </label>
                 ))}
               </div>
@@ -749,9 +1884,7 @@ function EmployeesPanel({ lang, user }) {
         ))}
         {!list.length && (
           <p className="text-sm text-oak-400">
-            {lang === 'es'
-              ? 'Nadie en profiles aún. Entra como propietario primero.'
-              : 'No profiles yet. Sign in as owner first.'}
+            {lang === 'es' ? 'No hay perfiles registrados todavía.' : 'No profiles recorded yet.'}
           </p>
         )}
       </div>
@@ -759,177 +1892,365 @@ function EmployeesPanel({ lang, user }) {
   )
 }
 
-function SettingsPanel({ lang }) {
+function SettingsPanel({ lang, user, refreshStore }) {
   const [form, setForm] = useState(null)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
+  const actorEmail = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || null
 
   useEffect(() => {
-    fetchBusinessSettings().then((d) =>
-      setForm(
-        d || {
-          business_name: 'Beds & Sofas Spain',
-          whatsapp_number: '34693477440',
-          email: '',
-          address_line: '',
-          city: '',
-        }
+    fetchBusinessSettings()
+      .then((d) =>
+        setForm(
+          d || {
+            business_name: 'Beds & Sofas Spain',
+            whatsapp_number: '34693477440',
+            email: '',
+            address_line: 'C. Maestro Torralba, Local 3 & 9 · C.C. Zeniamar',
+            city: 'La Zenia, Alicante',
+            postal_code: '03189',
+            default_locale: 'es',
+          }
+        )
       )
-    )
+      .catch((e) => setErr(formatSupabaseError(e)))
   }, [])
 
   const save = async (e) => {
     e.preventDefault()
+    setMsg('')
+    setErr('')
     try {
       await updateBusinessSettings(form)
-      setMsg(lang === 'es' ? 'Guardado' : 'Saved')
+      await logActivity({
+        actorId: user?.id,
+        actorEmail,
+        action: 'settings.updated',
+        entityType: 'business_settings',
+        entityId: '1',
+      })
+      refreshStore?.()
+      setMsg(lang === 'es' ? 'Ajustes guardados y aplicados a la tienda' : 'Settings saved and applied to store')
     } catch (ex) {
-      setErr(ex.message)
+      setErr(formatSupabaseError(ex))
     }
   }
 
-  if (!form) return <p className="text-sm text-oak-400">Loading…</p>
+  if (!form && !err) return <p className="text-sm text-oak-400">{lang === 'es' ? 'Cargando ajustes…' : 'Loading settings…'}</p>
+
+  const fields = [
+    { key: 'business_name', es: 'Nombre del negocio', en: 'Business name' },
+    { key: 'whatsapp_number', es: 'Teléfono WhatsApp (con prefijo, ej. 34693477440)', en: 'WhatsApp number (with country code)' },
+    { key: 'email', es: 'Email de contacto', en: 'Contact email' },
+    { key: 'address_line', es: 'Dirección del showroom', en: 'Showroom street address' },
+    { key: 'city', es: 'Ciudad / Provincia', en: 'City / Province' },
+    { key: 'postal_code', es: 'Código postal', en: 'Postal code' },
+  ]
 
   return (
-    <form onSubmit={save} className="space-y-4 max-w-lg">
+    <form onSubmit={save} className="space-y-4 max-w-xl bg-white rounded-2xl border border-oak-100 p-5 shadow-card">
       <h1 className="font-display text-2xl font-semibold">
         {lang === 'es' ? 'Ajustes del negocio' : 'Business settings'}
       </h1>
-      {['business_name', 'whatsapp_number', 'email', 'address_line', 'city'].map((k) => (
-        <div key={k}>
-          <label className="label">{k}</label>
-          <input
-            className="input"
-            value={form[k] || ''}
-            onChange={(e) => setForm({ ...form, [k]: e.target.value })}
-          />
-        </div>
-      ))}
+      {form && (
+        <>
+          {fields.map((f) => (
+            <div key={f.key}>
+              <label className="label">{lang === 'es' ? f.es : f.en}</label>
+              <input
+                className="input"
+                value={form[f.key] || ''}
+                onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+              />
+            </div>
+          ))}
+          <div>
+            <label className="label">{lang === 'es' ? 'Idioma por defecto' : 'Default language'}</label>
+            <select
+              className="input"
+              value={form.default_locale || 'es'}
+              onChange={(e) => setForm({ ...form, default_locale: e.target.value })}
+            >
+              <option value="es">Español</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+        </>
+      )}
       {msg && <p className="text-sm text-emerald-700">{msg}</p>}
       {err && <p className="text-sm text-red-600">{err}</p>}
-      <button type="submit" className="btn-primary">
-        {lang === 'es' ? 'Guardar' : 'Save'}
+      <button type="submit" className="btn-primary text-sm">
+        <Check className="w-4 h-4" />
+        {lang === 'es' ? 'Guardar cambios' : 'Save changes'}
       </button>
     </form>
   )
 }
 
+function PendingAccessScreen({ user, lang }) {
+  const [copied, setCopied] = useState(false)
+  const email = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || ''
+  const sqlSnippet = `insert into public.profiles (id, email, full_name, role)\nvalues ('${user?.id}', '${email.toLowerCase()}', '${(user?.fullName || '').replace(/'/g, "''")}', 'owner')\non conflict (id) do update set role = 'owner';`
+
+  const copyId = async () => {
+    try {
+      await navigator.clipboard?.writeText(user?.id || '')
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      // ignore
+    }
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center p-6 bg-[#F4F1EC]">
+      <div className="rounded-3xl bg-white border border-oak-100 p-7 max-w-lg w-full shadow-card space-y-4">
+        <h1 className="font-display text-2xl font-semibold text-oak-900">
+          {lang === 'es' ? 'Acceso pendiente de activación' : 'Access pending activation'}
+        </h1>
+        <p className="text-sm text-oak-600">
+          {lang === 'es'
+            ? 'Tu sesión está iniciada, pero tu cuenta aún tiene rol de cliente. Pide al propietario que te active como empleado en la pestaña Equipo.'
+            : 'You are signed in, but your account still has customer role. Ask the store owner to enable your staff access in Team.'}
+        </p>
+
+        <div className="rounded-2xl bg-linen-50 border border-oak-100 p-3.5 text-xs space-y-1.5">
+          <p><span className="font-semibold">Email:</span> {email || '—'}</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="truncate"><span className="font-semibold">Clerk ID:</span> <span className="font-mono">{user?.id}</span></p>
+            <button type="button" onClick={copyId} className="btn-secondary text-xs px-2.5 py-1 min-h-[32px]">
+              <Copy className="w-3.5 h-3.5" />
+              {copied ? (lang === 'es' ? 'Copiado' : 'Copied') : 'ID'}
+            </button>
+          </div>
+        </div>
+
+        <details className="text-xs text-oak-500 border border-oak-100 rounded-xl p-3">
+          <summary className="cursor-pointer font-medium text-oak-700">
+            {lang === 'es'
+              ? '¿Eres el propietario inicializando la tienda por primera vez?'
+              : 'Are you the owner setting up the store for the first time?'}
+          </summary>
+          <p className="mt-2 mb-1.5">
+            {lang === 'es'
+              ? 'Ejecuta este SQL una sola vez en Supabase SQL Editor para asignarte el rol de propietario:'
+              : 'Run this SQL once in Supabase SQL Editor to assign your account as owner:'}
+          </p>
+          <pre className="bg-oak-900 text-linen-50 p-2.5 rounded-lg overflow-x-auto text-[11px] leading-relaxed">
+            {sqlSnippet}
+          </pre>
+        </details>
+
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Link to="/" className="btn-primary text-sm">
+            {lang === 'es' ? 'Ir a la tienda' : 'Go to store'}
+          </Link>
+          <SignOutButton>
+            <button type="button" className="btn-secondary text-sm">
+              {lang === 'es' ? 'Cerrar sesión' : 'Sign out'}
+            </button>
+          </SignOutButton>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function AdminApp() {
-  const { user } = useUser()
+  const { user, isLoaded: userLoaded } = useUser()
   const { getToken } = useAuth()
-  const { lang, refreshProducts } = useStore()
+  const { lang, setLang, refreshProducts } = useStore()
   const [tab, setTab] = useState('overview')
   const [profile, setProfile] = useState(null)
   const [perms, setPerms] = useState(null)
-  const [bootMsg, setBootMsg] = useState('')
+  const [loadingProfile, setLoadingProfile] = useState(true)
+  const [profileErr, setProfileErr] = useState('')
 
-  useEffect(() => {
+  const loadAccess = useCallback(async () => {
     if (!user?.id) return
-    setSupabaseClerkToken(getToken)
-  }, [user?.id, getToken])
-
-  useEffect(() => {
-    if (!user?.id) return
-    ;(async () => {
+    setLoadingProfile(true)
+    setProfileErr('')
+    try {
+      await setSupabaseClerkToken(getToken)
       let p = await getProfile(user.id)
-      if (!p || p.role === 'customer') {
-        const boot = await tryBootstrapOwner(user)
-        if (boot.ok) setBootMsg(lang === 'es' ? 'Cuenta propietaria creada' : 'Owner account created')
-        p = await getProfile(user.id)
+      if (!p) {
+        p = await ensureCustomerProfile(user)
       }
       setProfile(p)
-      if (p?.role === 'staff') setPerms(await getStaffPermissions(user.id))
-    })()
-  }, [user, lang])
+      if (p?.role === 'staff') {
+        setPerms(await getStaffPermissions(user.id))
+      } else {
+        setPerms(null)
+      }
+    } catch (e) {
+      setProfileErr(formatSupabaseError(e))
+    } finally {
+      setLoadingProfile(false)
+    }
+  }, [user, getToken])
 
-  const isOwner = profile?.role === 'owner'
-  const isStaff = profile?.role === 'staff' || isOwner
+  useEffect(() => {
+    if (!userLoaded || !user?.id) return
+    loadAccess()
+    return () => {
+      clearSupabaseClerkToken()
+    }
+  }, [userLoaded, user?.id, loadAccess])
 
-  if (!isStaff && profile) {
+  if (profileErr) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6 bg-[#F4F1EC]">
-        <div className="rounded-2xl bg-white border border-oak-100 p-8 max-w-md text-center shadow-card">
-          <h1 className="font-display text-xl font-semibold mb-2">
-            {lang === 'es' ? 'Sin acceso de administración' : 'No admin access'}
+        <div className="rounded-2xl bg-white border border-red-200 p-6 max-w-md w-full space-y-3 shadow-card">
+          <h1 className="font-display text-lg font-semibold text-red-800">
+            {lang === 'es' ? 'Error al conectar con Supabase' : 'Supabase connection error'}
           </h1>
-          <p className="text-sm text-oak-600 mb-4">
-            {lang === 'es'
-              ? 'Tu cuenta no es propietario ni personal. Pide una invitación al dueño.'
-              : 'Your account is not owner or staff. Ask the owner for an invite.'}
-          </p>
-          <Link to="/" className="btn-primary">
-            Store
-          </Link>
+          <p className="text-sm text-oak-700">{profileErr}</p>
+          <div className="flex gap-2">
+            <button type="button" onClick={loadAccess} className="btn-primary text-sm">
+              {lang === 'es' ? 'Reintentar' : 'Retry'}
+            </button>
+            <SignOutButton>
+              <button type="button" className="btn-secondary text-sm">
+                {lang === 'es' ? 'Cerrar sesión' : 'Sign out'}
+              </button>
+            </SignOutButton>
+          </div>
         </div>
       </div>
     )
   }
 
-  if (!profile) {
+  if (loadingProfile || !profile) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-sm text-oak-500 bg-[#F4F1EC]">
-        Loading profile…
+      <div className="min-h-screen flex items-center justify-center text-sm text-oak-600 bg-[#F4F1EC]">
+        {lang === 'es' ? 'Verificando acceso…' : 'Checking access…'}
       </div>
     )
   }
 
+  const isOwner = profile.role === 'owner'
+  const isStaff = profile.role === 'staff' || isOwner
+
+  if (!isStaff) {
+    return <PendingAccessScreen user={user} lang={lang} />
+  }
+
   return (
-    <Shell tab={tab} setTab={setTab} isOwner={isOwner} perms={perms} lang={lang}>
-      {bootMsg && <p className="text-sm text-emerald-700 mb-3">{bootMsg}</p>}
+    <Shell tab={tab} setTab={setTab} isOwner={isOwner} perms={perms} lang={lang} setLang={setLang}>
       {tab === 'overview' && <Overview lang={lang} isOwner={isOwner} perms={perms} />}
-      {tab === 'products' && canAccess('products', { isOwner, perms }) && (
-        <ProductsPanel lang={lang} user={user} refreshStore={refreshProducts} />
+      {tab === 'products' && canAccess('productsOrInventory', { isOwner, perms }) && (
+        <ProductsPanel
+          lang={lang}
+          user={user}
+          canEditFull={isOwner || !!perms?.products}
+          refreshStore={refreshProducts}
+        />
       )}
-      {tab === 'orders' && canAccess('orders', { isOwner, perms }) && <OrdersPanel lang={lang} />}
+      {tab === 'orders' && canAccess('orders', { isOwner, perms }) && (
+        <OrdersPanel lang={lang} user={user} />
+      )}
+      {tab === 'customers' && canAccess('customers', { isOwner, perms }) && (
+        <CustomersPanel lang={lang} />
+      )}
+      {tab === 'deliveries' && canAccess('deliveries', { isOwner, perms }) && (
+        <DeliveriesPanel lang={lang} user={user} />
+      )}
       {tab === 'employees' && isOwner && <EmployeesPanel lang={lang} user={user} />}
-      {tab === 'settings' && isOwner && <SettingsPanel lang={lang} />}
+      {tab === 'settings' && canAccess('website', { isOwner, perms }) && (
+        <SettingsPanel lang={lang} user={user} refreshStore={refreshProducts} />
+      )}
     </Shell>
   )
 }
 
-function LoginScreen() {
+function LoginScreen({ lang, setLang }) {
   return (
     <div className="min-h-screen flex items-center justify-center p-6 bg-[#F4F1EC]">
       <div className="rounded-3xl bg-white border border-oak-100 shadow-lift p-8 max-w-sm w-full text-center">
-        <div className="h-14 w-14 rounded-2xl bg-oak-700 text-white mx-auto mb-4 flex items-center justify-center font-bold">
-          BS
+        <div className="flex justify-end mb-2">
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'es' ? 'en' : 'es')}
+            className="text-xs font-semibold px-2.5 py-1 rounded-full border border-oak-200 text-oak-700"
+          >
+            {lang === 'es' ? 'ES' : 'EN'}
+          </button>
         </div>
-        <h1 className="font-display text-xl font-semibold mb-2">Beds & Sofas Admin</h1>
-        <p className="text-sm text-oak-500 mb-6">Sign in with Google to manage the store</p>
+        <img src="/logo-store.png" alt="Beds & Sofas" className="h-14 w-14 rounded-2xl mx-auto mb-4 object-cover" />
+        <h1 className="font-display text-2xl font-semibold mb-1.5">Beds & Sofas Admin</h1>
+        <p className="text-sm text-oak-500 mb-6">
+          {lang === 'es'
+            ? 'Inicia sesión para gestionar el catálogo y los pedidos'
+            : 'Sign in to manage catalog and orders'}
+        </p>
         <SignInButton mode="modal">
           <button type="button" className="btn-primary w-full">
-            Continue with Google
+            {lang === 'es' ? 'Iniciar sesión' : 'Sign in'}
           </button>
         </SignInButton>
-        <Link to="/" className="block mt-4 text-xs text-oak-400 hover:text-oak-700">
-          ← Customer store
+        <Link to="/" className="block mt-4 text-xs text-oak-500 hover:text-oak-800">
+          ← {lang === 'es' ? 'Volver a la tienda' : 'Back to customer store'}
         </Link>
       </div>
     </div>
   )
 }
 
-function SetupScreen() {
+function SetupScreen({ lang }) {
   return (
     <div className="min-h-screen flex items-center justify-center p-6 bg-[#F4F1EC]">
-      <div className="rounded-2xl bg-white border p-8 max-w-md text-center">
-        <h1 className="font-semibold mb-2">Clerk key missing</h1>
-        <p className="text-sm text-oak-500">Set VITE_CLERK_PUBLISHABLE_KEY in Vercel / .env</p>
+      <div className="rounded-2xl bg-white border border-oak-100 p-8 max-w-md text-center shadow-card space-y-3">
+        <h1 className="font-display text-xl font-semibold">
+          {lang === 'es' ? 'Falta configuración de Clerk' : 'Clerk configuration missing'}
+        </h1>
+        <p className="text-sm text-oak-600">
+          {lang === 'es'
+            ? 'Añade VITE_CLERK_PUBLISHABLE_KEY en tus variables de entorno (Vercel / .env).'
+            : 'Set VITE_CLERK_PUBLISHABLE_KEY in your environment variables (Vercel / .env).'}
+        </p>
+        <Link to="/" className="btn-secondary inline-flex text-sm">
+          {lang === 'es' ? 'Volver a la tienda' : 'Back to store'}
+        </Link>
       </div>
     </div>
   )
 }
 
 export default function Admin() {
-  if (!hasClerk) return <SetupScreen />
+  const { lang, setLang } = useStore()
+  if (!hasClerk) return <SetupScreen lang={lang} />
   return (
     <>
-      <SignedOut>
-        <LoginScreen />
-      </SignedOut>
-      <SignedIn>
-        <AdminApp />
-      </SignedIn>
+      <ClerkLoading>
+        <div className="min-h-screen flex items-center justify-center text-sm text-oak-600 bg-[#F4F1EC]">
+          {lang === 'es' ? 'Cargando autenticación…' : 'Loading authentication…'}
+        </div>
+      </ClerkLoading>
+      <ClerkFailed>
+        <div className="min-h-screen flex items-center justify-center p-6 bg-[#F4F1EC]">
+          <div className="rounded-2xl bg-white border border-red-200 p-6 max-w-md text-center space-y-3">
+            <h1 className="font-display text-lg font-semibold text-red-800">
+              {lang === 'es' ? 'No se pudo cargar Clerk' : 'Failed to load Clerk'}
+            </h1>
+            <p className="text-sm text-oak-600">
+              {lang === 'es'
+                ? 'Comprueba tu clave VITE_CLERK_PUBLISHABLE_KEY y los dominios permitidos en Clerk.'
+                : 'Check VITE_CLERK_PUBLISHABLE_KEY and allowed origins in Clerk.'}
+            </p>
+            <Link to="/" className="btn-secondary inline-flex text-sm">
+              {lang === 'es' ? 'Volver a la tienda' : 'Back to store'}
+            </Link>
+          </div>
+        </div>
+      </ClerkFailed>
+      <ClerkLoaded>
+        <SignedOut>
+          <LoginScreen lang={lang} setLang={setLang} />
+        </SignedOut>
+        <SignedIn>
+          <AdminApp />
+        </SignedIn>
+      </ClerkLoaded>
     </>
   )
 }

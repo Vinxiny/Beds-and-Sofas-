@@ -1,22 +1,18 @@
-// Intentionally empty — live products come from Supabase.
-// Never fall back to demo products when the catalogue is empty.
-export const SEED_PRODUCTS = []
-
-export const CATEGORIES = [
-  { id: 'all', label: 'All', labelEs: 'Todo' },
-  { id: 'beds', label: 'Beds', labelEs: 'Camas', slug: 'camas' },
-  { id: 'mattresses', label: 'Mattresses', labelEs: 'Colchones', slug: 'colchones' },
-  { id: 'sofas', label: 'Sofas', labelEs: 'Sofás', slug: 'sofas' },
-  { id: 'furniture', label: 'Furniture', labelEs: 'Muebles', slug: 'muebles' },
+export const DEFAULT_CATEGORIES = [
+  { slug: 'camas', name_es: 'Camas', name_en: 'Beds', sort_order: 1 },
+  { slug: 'colchones', name_es: 'Colchones', name_en: 'Mattresses', sort_order: 2 },
+  { slug: 'sofas', name_es: 'Sofás', name_en: 'Sofas', sort_order: 3 },
+  { slug: 'muebles', name_es: 'Muebles', name_en: 'Furniture', sort_order: 4 },
 ]
 
 export function formatPrice(amount) {
+  const num = Number(amount || 0)
   return new Intl.NumberFormat('es-ES', {
     style: 'currency',
     currency: 'EUR',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(amount)
+    minimumFractionDigits: Number.isInteger(num) ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(num)
 }
 
 export function isOutOfStock(p) {
