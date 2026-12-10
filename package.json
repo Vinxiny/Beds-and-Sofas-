@@ -9,8 +9,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@clerk/clerk-js": "^5.128.3",
-    "@clerk/clerk-react": "^5.17.0",
+    "@clerk/clerk-js": "^6.50.1",
+    "@clerk/react": "^6.20.1",
+    "@clerk/ui": "^1.47.2",
     "@supabase/supabase-js": "^2.47.0",
     "lucide-react": "^0.460.0",
     "react": "^18.3.1",

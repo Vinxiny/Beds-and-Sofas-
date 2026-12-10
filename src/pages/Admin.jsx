@@ -5,15 +5,15 @@ import {
   ClerkLoading,
   ClerkLoaded,
   ClerkFailed,
-  SignedIn,
-  SignedOut,
+  Show,
   SignInButton,
   SignOutButton,
   UserButton,
   useUser,
   useAuth,
-} from '@clerk/clerk-react'
+} from '@clerk/react'
 import { Clerk } from '@clerk/clerk-js'
+import { ui } from '@clerk/ui'
 import {
   LayoutDashboard,
   Package,
@@ -2557,7 +2557,7 @@ export default function Admin() {
   const { lang, setLang } = useStore()
   if (!hasClerk) return <SetupScreen lang={lang} />
   return (
-    <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} Clerk={Clerk} afterSignOutUrl="/admin">
+    <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} Clerk={Clerk} ui={ui} afterSignOutUrl="/admin">
       <ClerkLoading>
         <div className="min-h-screen flex items-center justify-center text-sm text-oak-600 bg-[#F4F1EC]">
           {lang === 'es' ? 'Cargando autenticación…' : 'Loading authentication…'}
@@ -2586,12 +2586,12 @@ export default function Admin() {
         </div>
       </ClerkFailed>
       <ClerkLoaded>
-        <SignedOut>
+        <Show when="signed-out">
           <LoginScreen lang={lang} setLang={setLang} />
-        </SignedOut>
-        <SignedIn>
+        </Show>
+        <Show when="signed-in">
           <AdminApp />
-        </SignedIn>
+        </Show>
       </ClerkLoaded>
     </ClerkProvider>
   )
