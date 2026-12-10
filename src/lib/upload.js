@@ -34,6 +34,11 @@ export async function uploadProductImage(file, productKey = 'tmp') {
   return data.publicUrl
 }
 
+/** Upload store logo to product-images/brand */
+export async function uploadBrandLogo(file) {
+  return uploadProductImage(file, 'brand')
+}
+
 /** Upload many; returns { urls, errors } */
 export async function uploadProductImages(files, productKey = 'tmp', onProgress) {
   const urls = []

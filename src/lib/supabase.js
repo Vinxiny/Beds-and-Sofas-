@@ -66,10 +66,13 @@ export function formatSupabaseError(err, fallback = 'Database error') {
   if (!err) return fallback
   const msg = err.message || fallback
   if (err.code === '42703' || msg.includes('products.sizes')) {
-    return 'Falta la columna products.sizes en Supabase. Ejecuta la migración SQL pendiente (08_incremental_fixes.sql).'
+    if (msg.includes('reserved_stock') || msg.includes('business_settings')) {
+      return 'Faltan columnas de la migración final (09_final_completion.sql) en Supabase.'
+    }
+    return 'Falta la columna products.sizes en Supabase. Ejecuta la migración SQL pendiente.'
   }
   if (err.code === '42501' || msg.includes('permission denied')) {
-    return 'Permisos de tabla/RLS pendientes en Supabase. Ejecuta la migración SQL (08_incremental_fixes.sql).'
+    return 'Permisos insuficientes o sesión no autorizada en Supabase.'
   }
   return msg
 }
@@ -77,6 +80,10 @@ export function formatSupabaseError(err, fallback = 'Database error') {
 export function mapProduct(row, images = []) {
   if (!row) return null
   const sorted = [...images].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+  const physicalStock = Math.max(0, row.stock ?? 0)
+  const reservedStock = Math.max(0, row.reserved_stock ?? 0)
+  const availableStock = Math.max(0, physicalStock - reservedStock)
+
   return {
     id: row.id,
     slug: row.slug,
@@ -95,7 +102,9 @@ export function mapProduct(row, images = []) {
     materials: row.materials || '',
     dimensions: row.dimensions || '',
     sku: row.sku || '',
-    stock: row.stock ?? 0,
+    physicalStock,
+    reservedStock,
+    stock: availableStock,
     featured: !!row.is_featured,
     published: !!row.is_published,
     archived: !!row.is_archived,
@@ -127,27 +136,65 @@ async function attachImages(products) {
   )
 }
 
-const PRODUCT_SELECT = `id, slug, name_es, name_en, description_es, description_en,
+const PRODUCT_SELECT_EXT = `id, slug, name_es, name_en, description_es, description_en,
+  price_cents, compare_at_cents, sku, stock, reserved_stock, colors, sizes, materials, dimensions,
+  is_published, is_featured, is_archived, category_id, created_at, updated_at,
+  categories ( slug )`
+
+const PRODUCT_SELECT_BASE = `id, slug, name_es, name_en, description_es, description_en,
   price_cents, compare_at_cents, sku, stock, colors, sizes, materials, dimensions,
   is_published, is_featured, is_archived, category_id, created_at, updated_at,
   categories ( slug )`
 
+let reservedColumnMissing = false
+
+function isMissingReservedColumn(err) {
+  const msg = String(err?.message || '')
+  return (err?.code === '42703' || err?.code === 'PGRST204') && msg.includes('reserved_stock')
+}
+
 export async function fetchPublishedProducts() {
-  const { data, error } = await supabase
+  const cols = reservedColumnMissing ? PRODUCT_SELECT_BASE : PRODUCT_SELECT_EXT
+  let { data, error } = await supabase
     .from('products')
-    .select(PRODUCT_SELECT)
+    .select(cols)
     .eq('is_published', true)
     .eq('is_archived', false)
     .order('created_at', { ascending: false })
+
+  if (error && isMissingReservedColumn(error)) {
+    reservedColumnMissing = true
+    const retry = await supabase
+      .from('products')
+      .select(PRODUCT_SELECT_BASE)
+      .eq('is_published', true)
+      .eq('is_archived', false)
+      .order('created_at', { ascending: false })
+    data = retry.data
+    error = retry.error
+  }
+
   if (error) throw error
   return attachImages(data || [])
 }
 
 export async function fetchAllProductsAdmin() {
-  const { data, error } = await supabase
+  const cols = reservedColumnMissing ? PRODUCT_SELECT_BASE : PRODUCT_SELECT_EXT
+  let { data, error } = await supabase
     .from('products')
-    .select(PRODUCT_SELECT)
+    .select(cols)
     .order('updated_at', { ascending: false })
+
+  if (error && isMissingReservedColumn(error)) {
+    reservedColumnMissing = true
+    const retry = await supabase
+      .from('products')
+      .select(PRODUCT_SELECT_BASE)
+      .order('updated_at', { ascending: false })
+    data = retry.data
+    error = retry.error
+  }
+
   if (error) throw error
   return attachImages(data || [])
 }
@@ -264,7 +311,7 @@ export async function updateProduct(id, input) {
 
 /**
  * Stock-only update: uses restricted RPC when available so inventory-only staff
- * can update stock safely without unrestricted product table write access.
+ * can update physical stock safely without unrestricted product table write access.
  */
 export async function updateProductStock(id, stock) {
   const cleanStock = Math.max(0, parseInt(stock, 10) || 0)
@@ -302,16 +349,26 @@ export async function deleteProduct(id) {
 }
 
 /**
- * Revalidate browser cart against authoritative Supabase prices and stock.
+ * Revalidate browser cart against authoritative Supabase prices and available stock.
  */
 export async function revalidateCartItems(cartItems) {
   if (!cartItems?.length) return { changed: false, notices: [], items: [] }
 
   const ids = [...new Set(cartItems.map((i) => i.id))]
-  const { data: products, error } = await supabase
-    .from('products')
-    .select('id, name_es, name_en, sku, price_cents, stock, is_published, is_archived')
-    .in('id', ids)
+  const cols = reservedColumnMissing
+    ? 'id, name_es, name_en, sku, price_cents, stock, is_published, is_archived'
+    : 'id, name_es, name_en, sku, price_cents, stock, reserved_stock, is_published, is_archived'
+
+  let { data: products, error } = await supabase.from('products').select(cols).in('id', ids)
+  if (error && isMissingReservedColumn(error)) {
+    reservedColumnMissing = true
+    const retry = await supabase
+      .from('products')
+      .select('id, name_es, name_en, sku, price_cents, stock, is_published, is_archived')
+      .in('id', ids)
+    products = retry.data
+    error = retry.error
+  }
   if (error) throw error
 
   const byId = Object.fromEntries((products || []).map((p) => [p.id, p]))
@@ -326,8 +383,9 @@ export async function revalidateCartItems(cartItems) {
       notices.push({ type: 'gone', name: label })
       continue
     }
+    const availableStock = Math.max(0, (p.stock || 0) - (p.reserved_stock || 0))
     const alreadyAllocated = allocatedByProduct[item.id] || 0
-    const remainingStock = Math.max(0, (p.stock || 0) - alreadyAllocated)
+    const remainingStock = Math.max(0, availableStock - alreadyAllocated)
     if (remainingStock < 1) {
       notices.push({ type: 'oos', name: label })
       continue
@@ -358,7 +416,7 @@ export async function revalidateCartItems(cartItems) {
       nameEs: p.name_es || p.name_en,
       price: dbPrice,
       priceCents: p.price_cents,
-      maxStock: p.stock,
+      maxStock: availableStock,
       qty: Math.max(1, clampedQty),
     })
   }
@@ -371,7 +429,7 @@ export async function revalidateCartItems(cartItems) {
 }
 
 /**
- * Create order using atomic Postgres RPC `create_whatsapp_order` (server-trusted prices & stock).
+ * Create order using atomic Postgres RPC `create_whatsapp_order` (server-trusted prices & stock reservation).
  * Falls back safely to direct validated insert ONLY if the RPC is not yet installed (PGRST202).
  */
 export async function createVerifiedOrder({ items, customer }) {
@@ -402,6 +460,8 @@ export async function createVerifiedOrder({ items, customer }) {
       orderNumber: rpcData.order_number,
       totalCents: rpcData.total_cents,
       totalEuros: (rpcData.total_cents ?? 0) / 100,
+      stockState: rpcData.stock_state || 'none',
+      expiresAt: rpcData.expires_at || null,
       items: (rpcData.items || []).map((oi) => ({
         name: oi.product_name,
         qty: oi.quantity,
@@ -448,6 +508,7 @@ export async function createVerifiedOrder({ items, customer }) {
       unit_price_cents: unit,
       quantity: line.qty,
       color: line.color || null,
+      size: line.size || null,
       line_total_cents: lineTotal,
     })
   }
@@ -478,7 +539,6 @@ export async function createVerifiedOrder({ items, customer }) {
     .from('order_items')
     .insert(orderItems.map((oi) => ({ ...oi, order_id: order.id })))
   if (iErr) {
-    // Best-effort cleanup so we never leave an orphan order without items
     await supabase.from('orders').delete().eq('id', order.id)
     throw iErr
   }
@@ -487,6 +547,8 @@ export async function createVerifiedOrder({ items, customer }) {
     orderNumber: order.order_number,
     totalCents: total,
     totalEuros: total / 100,
+    stockState: 'none',
+    expiresAt: null,
     items: orderItems.map((oi) => ({
       name: oi.product_name,
       qty: oi.quantity,

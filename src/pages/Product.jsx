@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Check, ImageOff, ArrowLeft } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Check, WifiOff, ZoomIn, X, Truck, ShieldCheck } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { formatPrice, isOutOfStock } from '../lib/products'
 import ProductCard from '../components/ProductCard'
+import FurniturePlaceholder from '../components/FurniturePlaceholder'
 
 export default function Product() {
   const { id } = useParams()
-  const { products, loading, lang, addToCart, whatsappNumber } = useStore()
+  const { products, categories, loading, lang, addToCart, setCartDrawerOpen, whatsappNumber, isOnline } = useStore()
   const [qty, setQty] = useState(1)
   const [color, setColor] = useState(null)
   const [size, setSize] = useState(null)
   const [imgIdx, setImgIdx] = useState(0)
   const [brokenUrls, setBrokenUrls] = useState({})
   const [addedConfirm, setAddedConfirm] = useState(false)
+  const [lightboxOpen, setLightboxOpen] = useState(false)
   const touchX = useRef(null)
 
   const product = useMemo(
@@ -26,14 +28,15 @@ export default function Product() {
     setImgIdx(0)
     setBrokenUrls({})
     setAddedConfirm(false)
+    setLightboxOpen(false)
     setColor(product?.colors?.[0] || null)
     setSize(product?.sizes?.[0] || null)
   }, [id, product?.id])
 
   if (loading && !product) {
     return (
-      <div className="max-w-6xl mx-auto px-4 py-12">
-        <div className="plate h-96 animate-pulse bg-oak-50" />
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
+        <div className="plate h-96 animate-pulse bg-linen-200" />
       </div>
     )
   }
@@ -64,6 +67,9 @@ export default function Product() {
   const images = product.images?.length ? product.images : []
   const safeIdx = images.length ? Math.min(imgIdx, images.length - 1) : 0
   const main = images[safeIdx] || null
+  const catObj = categories?.find((c) => c.slug === product.category)
+  const catLabel = catObj ? (lang === 'es' ? catObj.name_es : catObj.name_en) : product.category
+
   const related = products
     .filter((p) => p.id !== product.id && p.category === product.category)
     .slice(0, 4)
@@ -89,8 +95,11 @@ export default function Product() {
       : `Hello, I'm interested in: ${name}${optsLabel ? ` (${optsLabel})` : ''} — ${formatPrice(product.price)}`
   const waHref = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(waText)}`
 
+  const hasDiscount = product.compareAt && product.compareAt > product.price
+  const savings = hasDiscount ? product.compareAt - product.price : 0
+
   const handleAdd = () => {
-    if (oos) return
+    if (!isOnline || oos) return
     const ok = addToCart(product, qty, color, size)
     if (ok) {
       setAddedConfirm(true)
@@ -99,38 +108,55 @@ export default function Product() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-6 sm:py-8 space-y-12">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-16">
       <div>
-        <Link
-          to="/shop"
-          className="inline-flex items-center gap-1.5 text-sm text-oak-600 hover:text-oak-900 mb-5"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          {lang === 'es' ? 'Volver a la tienda' : 'Back to shop'}
-        </Link>
+        {/* Clean unboxed Breadcrumb */}
+        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-oak-500 mb-6 flex-wrap">
+          <Link to="/" className="hover:text-oak-900">
+            {lang === 'es' ? 'Inicio' : 'Home'}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <Link to={`/shop?cat=${product.category}`} className="hover:text-oak-900 capitalize">
+            {catLabel}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span className="text-oak-900 font-medium truncate max-w-[220px] sm:max-w-none">{name}</span>
+        </nav>
 
-        <div className="grid lg:grid-cols-2 gap-6 lg:gap-10 items-start">
-          {/* Gallery */}
-          <div className="lg:sticky lg:top-24">
+        <div className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+          {/* Left Sticky Gallery */}
+          <div className="lg:col-span-7 lg:sticky lg:top-24">
             <div
-              className="plate overflow-hidden aspect-square bg-oak-50 mb-3 relative select-none"
+              className="rounded-lg border border-oak-200/80 overflow-hidden aspect-[4/3] bg-linen-200 mb-3 relative select-none"
               onTouchStart={onTouchStart}
               onTouchEnd={onTouchEnd}
             >
               {main && !brokenUrls[main] ? (
-                <img
-                  src={main}
-                  alt={name}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                  draggable={false}
-                  onError={() => setBrokenUrls((b) => ({ ...b, [main]: true }))}
-                />
+                <>
+                  <img
+                    src={main}
+                    alt={name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover cursor-zoom-in"
+                    draggable={false}
+                    onClick={() => setLightboxOpen(true)}
+                    onError={() => setBrokenUrls((b) => ({ ...b, [main]: true }))}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setLightboxOpen(true)}
+                    className="absolute bottom-3 right-3 h-9 w-9 rounded-md bg-white/95 border border-oak-200 flex items-center justify-center text-oak-800 hover:bg-white"
+                    aria-label={lang === 'es' ? 'Ampliar fotografía' : 'Zoom photo'}
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                </>
               ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-oak-400">
-                  <ImageOff className="w-8 h-8 text-oak-300" />
-                  <span className="text-sm">{lang === 'es' ? 'Sin imagen disponible' : 'No image available'}</span>
-                </div>
+                <FurniturePlaceholder
+                  category={product.category}
+                  title={name}
+                  subtitle={lang === 'es' ? 'Pieza disponible en showroom La Zenia' : 'Available at La Zenia showroom'}
+                />
               )}
 
               {images.length > 1 && (
@@ -138,7 +164,7 @@ export default function Product() {
                   <button
                     type="button"
                     onClick={prev}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-white/95 shadow border border-oak-100 flex items-center justify-center hover:bg-white"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 h-10 w-10 rounded-md bg-white/95 border border-oak-200 flex items-center justify-center hover:bg-white"
                     aria-label={lang === 'es' ? 'Imagen anterior' : 'Previous image'}
                   >
                     <ChevronLeft className="w-5 h-5" />
@@ -146,37 +172,24 @@ export default function Product() {
                   <button
                     type="button"
                     onClick={next}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-white/95 shadow border border-oak-100 flex items-center justify-center hover:bg-white"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 h-10 w-10 rounded-md bg-white/95 border border-oak-200 flex items-center justify-center hover:bg-white"
                     aria-label={lang === 'es' ? 'Siguiente imagen' : 'Next image'}
                   >
                     <ChevronRight className="w-5 h-5" />
                   </button>
-                  <div className="absolute bottom-3 left-0 right-0 flex justify-center gap-1.5">
-                    {images.map((_, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => setImgIdx(i)}
-                        className={`h-1.5 rounded-full transition-all ${
-                          i === safeIdx ? 'w-6 bg-oak-800' : 'w-1.5 bg-white/85'
-                        }`}
-                        aria-label={`${lang === 'es' ? 'Foto' : 'Photo'} ${i + 1}`}
-                      />
-                    ))}
-                  </div>
                 </>
               )}
             </div>
 
             {images.length > 1 && (
-              <div className="flex gap-2 overflow-x-auto pb-1 snap-x">
+              <div className="flex gap-2.5 overflow-x-auto pb-1 snap-x">
                 {images.map((src, i) => (
                   <button
                     key={src + i}
                     type="button"
                     onClick={() => setImgIdx(i)}
-                    className={`snap-start w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border-2 shrink-0 bg-oak-50 ${
-                      i === safeIdx ? 'border-oak-700' : 'border-transparent opacity-75 hover:opacity-100'
+                    className={`snap-start w-20 h-16 rounded-md overflow-hidden border-2 shrink-0 bg-linen-200 ${
+                      i === safeIdx ? 'border-oak-800' : 'border-transparent opacity-75 hover:opacity-100'
                     }`}
                   >
                     <img
@@ -192,28 +205,41 @@ export default function Product() {
             )}
           </div>
 
-          {/* Contiguous Purchase Module */}
-          <div className="plate p-6 sm:p-8 space-y-5">
-            {product.featured && (
-              <p className="text-xs font-medium uppercase tracking-wider text-oak-500">
-                {lang === 'es' ? 'Pieza destacada' : 'Featured piece'}
-              </p>
-            )}
-
+          {/* Right Contiguous Purchase Module */}
+          <div className="lg:col-span-5 bg-white border border-oak-200/80 rounded-lg p-6 sm:p-8 space-y-6">
             <div>
+              <p className="text-xs uppercase tracking-[0.14em] text-oak-500 mb-2">
+                {catLabel}
+                {product.featured && ` · ${lang === 'es' ? 'Selección Showroom' : 'Curated Piece'}`}
+              </p>
               <h1 className="font-display text-3xl sm:text-4xl font-semibold text-oak-900 leading-tight">
                 {name}
               </h1>
-              <div className="flex items-baseline gap-3 mt-3 tabular-nums">
-                <span className="text-2xl sm:text-3xl font-semibold text-oak-900">
-                  {formatPrice(product.price)}
-                </span>
-                {product.compareAt > product.price && (
-                  <span className="text-base text-oak-400 line-through">
-                    {formatPrice(product.compareAt)}
+
+              {isOnline ? (
+                <div className="flex flex-wrap items-baseline gap-3 mt-3 tabular-nums">
+                  <span className="text-2xl sm:text-3xl font-semibold text-oak-900">
+                    {formatPrice(product.price)}
                   </span>
-                )}
-              </div>
+                  {hasDiscount && (
+                    <>
+                      <span className="text-base text-oak-400 line-through">
+                        {formatPrice(product.compareAt)}
+                      </span>
+                      <span className="text-xs font-semibold text-walnut-600">
+                        {lang === 'es' ? `Ahorras ${formatPrice(savings)}` : `Save ${formatPrice(savings)}`}
+                      </span>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-amber-800 font-medium flex items-center gap-1.5">
+                  <WifiOff className="w-4 h-4 shrink-0" />
+                  {lang === 'es'
+                    ? 'Sin conexión — el precio actual se verifica al reconectarte.'
+                    : 'Offline — current pricing requires an internet connection.'}
+                </p>
+              )}
             </div>
 
             {desc && <p className="text-sm sm:text-base text-oak-600 leading-relaxed">{desc}</p>}
@@ -227,10 +253,10 @@ export default function Product() {
                       key={c}
                       type="button"
                       onClick={() => setColor(c)}
-                      className={`rounded-full px-3.5 py-2 text-xs font-medium border min-h-[38px] transition-colors ${
+                      className={`rounded-md px-3.5 py-2 text-xs font-medium border min-h-[38px] transition-colors ${
                         color === c
                           ? 'bg-oak-800 text-white border-oak-800'
-                          : 'bg-white text-oak-700 border-oak-200 hover:bg-oak-50'
+                          : 'bg-linen-100 text-oak-800 border-oak-200 hover:bg-linen-200'
                       }`}
                     >
                       {c}
@@ -249,10 +275,10 @@ export default function Product() {
                       key={s}
                       type="button"
                       onClick={() => setSize(s)}
-                      className={`rounded-full px-3.5 py-2 text-xs font-medium border min-h-[38px] transition-colors ${
+                      className={`rounded-md px-3.5 py-2 text-xs font-medium border min-h-[38px] transition-colors ${
                         size === s
                           ? 'bg-oak-800 text-white border-oak-800'
-                          : 'bg-white text-oak-700 border-oak-200 hover:bg-oak-50'
+                          : 'bg-linen-100 text-oak-800 border-oak-200 hover:bg-linen-200'
                       }`}
                     >
                       {s}
@@ -263,120 +289,172 @@ export default function Product() {
             )}
 
             {(product.dimensions || product.materials || product.sku) && (
-              <div className="border-t border-b border-oak-100 py-4 text-sm space-y-1.5 text-oak-700">
+              <dl className="border-t border-b border-oak-200/80 py-4 text-sm space-y-2">
                 {product.dimensions && (
-                  <p>
-                    <span className="font-medium text-oak-900">
-                      {lang === 'es' ? 'Medidas: ' : 'Dimensions: '}
-                    </span>
-                    {product.dimensions}
-                  </p>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-oak-500">{lang === 'es' ? 'Medidas' : 'Dimensions'}</dt>
+                    <dd className="font-medium text-oak-900 text-right">{product.dimensions}</dd>
+                  </div>
                 )}
                 {product.materials && (
-                  <p>
-                    <span className="font-medium text-oak-900">
-                      {lang === 'es' ? 'Materiales: ' : 'Materials: '}
-                    </span>
-                    {product.materials}
-                  </p>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-oak-500">{lang === 'es' ? 'Materiales' : 'Materials'}</dt>
+                    <dd className="font-medium text-oak-900 text-right">{product.materials}</dd>
+                  </div>
                 )}
                 {product.sku && (
-                  <p className="text-xs text-oak-500 tabular-nums">
-                    SKU: {product.sku}
-                  </p>
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-oak-500">SKU</dt>
+                    <dd className="font-mono text-xs text-oak-700 tabular-nums">{product.sku}</dd>
+                  </div>
                 )}
-              </div>
+              </dl>
             )}
 
             <p className="text-sm tabular-nums">
-              {oos ? (
+              {!isOnline ? (
+                <span className="text-amber-800 font-medium">
+                  {lang === 'es'
+                    ? 'Disponibilidad en vivo no verificable sin conexión'
+                    : 'Live stock cannot be verified offline'}
+                </span>
+              ) : oos ? (
                 <span className="text-red-700 font-medium">
                   {lang === 'es' ? 'Actualmente agotado' : 'Currently out of stock'}
                 </span>
               ) : product.stock <= 3 ? (
-                <span className="text-amber-700 font-medium">
+                <span className="text-walnut-600 font-medium">
                   {lang === 'es'
                     ? `Últimas ${product.stock} unidades disponibles`
                     : `Only ${product.stock} left in stock`}
                 </span>
               ) : (
-                <span className="text-emerald-700 font-medium">
-                  {lang === 'es' ? `${product.stock} en stock` : `${product.stock} in stock`}
+                <span className="text-emerald-800 font-medium">
+                  {lang === 'es' ? `En stock (${product.stock} disponibles)` : `In stock (${product.stock} available)`}
                 </span>
               )}
             </p>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center border border-oak-200 rounded-full bg-white">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center border border-oak-200 rounded-md bg-white">
+                  <button
+                    type="button"
+                    disabled={!isOnline}
+                    className="px-3.5 py-2 min-h-[44px] text-oak-700 hover:text-oak-900 disabled:opacity-40"
+                    onClick={() => setQty((q) => Math.max(1, q - 1))}
+                    aria-label={lang === 'es' ? 'Reducir cantidad' : 'Decrease quantity'}
+                  >
+                    −
+                  </button>
+                  <span className="w-8 text-center text-sm font-medium tabular-nums">{qty}</span>
+                  <button
+                    type="button"
+                    disabled={!isOnline}
+                    className="px-3.5 py-2 min-h-[44px] text-oak-700 hover:text-oak-900 disabled:opacity-40"
+                    onClick={() => setQty((q) => Math.min(product.stock || 1, q + 1))}
+                    aria-label={lang === 'es' ? 'Aumentar cantidad' : 'Increase quantity'}
+                  >
+                    +
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  className="px-3.5 py-2 min-h-[44px] text-oak-700 hover:text-oak-900"
-                  onClick={() => setQty((q) => Math.max(1, q - 1))}
-                  aria-label={lang === 'es' ? 'Reducir cantidad' : 'Decrease quantity'}
+                  disabled={!isOnline || oos}
+                  className="btn-primary flex-1 min-w-[160px] disabled:opacity-40 disabled:pointer-events-none"
+                  onClick={handleAdd}
                 >
-                  −
-                </button>
-                <span className="w-8 text-center text-sm font-medium tabular-nums">{qty}</span>
-                <button
-                  type="button"
-                  className="px-3.5 py-2 min-h-[44px] text-oak-700 hover:text-oak-900"
-                  onClick={() => setQty((q) => Math.min(product.stock || 1, q + 1))}
-                  aria-label={lang === 'es' ? 'Aumentar cantidad' : 'Increase quantity'}
-                >
-                  +
+                  {addedConfirm ? (
+                    <>
+                      <Check className="w-4 h-4" />
+                      {lang === 'es' ? 'Añadido' : 'Added'}
+                    </>
+                  ) : lang === 'es' ? (
+                    'Añadir al carrito'
+                  ) : (
+                    'Add to bag'
+                  )}
                 </button>
               </div>
-              <button
-                type="button"
-                disabled={oos}
-                className="btn-primary flex-1 min-w-[160px] disabled:opacity-40 disabled:pointer-events-none"
-                onClick={handleAdd}
+
+              {addedConfirm && (
+                <div className="rounded-md bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between gap-2 text-sm text-emerald-950">
+                  <span>{lang === 'es' ? 'Pieza guardada en tu carrito.' : 'Saved to your bag.'}</span>
+                  <button
+                    type="button"
+                    onClick={() => setCartDrawerOpen(true)}
+                    className="font-semibold underline underline-offset-4 whitespace-nowrap"
+                  >
+                    {lang === 'es' ? 'Abrir bolsa' : 'Open bag'}
+                  </button>
+                </div>
+              )}
+
+              <a
+                href={waHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-secondary w-full"
               >
-                {addedConfirm ? (
-                  <>
-                    <Check className="w-4 h-4" />
-                    {lang === 'es' ? 'Añadido al carrito' : 'Added to cart'}
-                  </>
-                ) : lang === 'es' ? (
-                  'Añadir al carrito'
-                ) : (
-                  'Add to cart'
-                )}
-              </button>
+                {lang === 'es' ? 'Consultar esta pieza por WhatsApp' : 'Enquire about this piece on WhatsApp'}
+              </a>
             </div>
 
-            {addedConfirm && (
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between gap-2 text-sm text-emerald-900">
-                <span>{lang === 'es' ? 'Producto guardado en tu carrito.' : 'Saved to your cart.'}</span>
-                <Link to="/cart" className="font-semibold underline underline-offset-2 whitespace-nowrap">
-                  {lang === 'es' ? 'Ir al carrito' : 'Go to cart'}
-                </Link>
-              </div>
-            )}
-
-            <a
-              href={waHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-secondary w-full"
-            >
-              {lang === 'es' ? 'Consultar por WhatsApp' : 'Enquire on WhatsApp'}
-            </a>
+            <div className="pt-2 border-t border-oak-100 space-y-2 text-xs text-oak-600">
+              <p className="flex items-center gap-2">
+                <Truck className="w-4 h-4 text-oak-700 shrink-0" />
+                {lang === 'es'
+                  ? 'Entrega local en La Zenia, Orihuela Costa y Vega Baja.'
+                  : 'Local delivery across La Zenia, Orihuela Costa & Vega Baja.'}
+              </p>
+              <p className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-oak-700 shrink-0" />
+                {lang === 'es'
+                  ? 'Reserva temporal garantizada tras enviar tu solicitud.'
+                  : 'Temporary stock hold guaranteed upon enquiry submission.'}
+              </p>
+            </div>
           </div>
         </div>
       </div>
 
       {related.length > 0 && (
-        <section>
-          <h2 className="font-display text-2xl font-semibold mb-4 text-oak-900">
-            {lang === 'es' ? 'También te puede interesar' : 'Related pieces'}
+        <section className="pt-6 border-t border-oak-200/80">
+          <h2 className="font-display text-2xl sm:text-3xl font-semibold mb-6 text-oak-900">
+            {lang === 'es' ? 'También en esta colección' : 'Also in this collection'}
           </h2>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
             {related.map((p) => (
               <ProductCard key={p.id} product={p} />
             ))}
           </div>
         </section>
+      )}
+
+      {lightboxOpen && main && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxOpen(false)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(false)}
+            className="absolute top-4 right-4 h-10 w-10 rounded-md bg-white/95 text-oak-900 flex items-center justify-center"
+            aria-label={lang === 'es' ? 'Cerrar vista ampliada' : 'Close zoom'}
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={main}
+            alt={name}
+            referrerPolicy="no-referrer"
+            className="max-h-[90vh] max-w-full rounded-md object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
       )}
     </div>
   )

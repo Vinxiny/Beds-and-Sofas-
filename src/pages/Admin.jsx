@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  ClerkProvider,
   ClerkLoading,
   ClerkLoaded,
   ClerkFailed,
@@ -12,6 +13,7 @@ import {
   useUser,
   useAuth,
 } from '@clerk/clerk-react'
+import { Clerk } from '@clerk/clerk-js'
 import {
   LayoutDashboard,
   Package,
@@ -38,8 +40,10 @@ import {
   Copy,
   X,
   Phone,
+  ShieldAlert,
+  Clock,
 } from 'lucide-react'
-import { CLERK_PUBLISHABLE_KEY, IS_DEV_CLERK_KEY, IS_PROD } from '../lib/config'
+import { CLERK_PUBLISHABLE_KEY } from '../lib/config'
 import {
   setSupabaseClerkToken,
   clearSupabaseClerkToken,
@@ -53,7 +57,7 @@ import {
   deleteProduct,
 } from '../lib/supabase'
 import { fetchCategories } from '../lib/categories'
-import { uploadProductImages, removeUnusedStorageImage } from '../lib/upload'
+import { uploadProductImages, uploadBrandLogo, removeUnusedStorageImage } from '../lib/upload'
 import { formatPrice, DEFAULT_CATEGORIES } from '../lib/products'
 import {
   getProfile,
@@ -62,9 +66,11 @@ import {
   fetchDashboardStats,
   fetchOrders,
   updateOrderStatus,
+  releaseExpiredReservations,
   fetchAllProfilesForAdmin,
   upsertStaffPermissions,
   setStaffRole,
+  manageOwnership,
   fetchCustomersOverview,
   fetchDeliveries,
   createDelivery,
@@ -151,28 +157,58 @@ function AdminThumb({ src, alt }) {
   )
 }
 
-function Shell({ children, tab, setTab, isOwner, perms, lang, setLang }) {
+function AdminLangSwitch({ lang, setLang }) {
+  return (
+    <div
+      className="inline-flex items-center rounded-full border border-oak-200 bg-linen-50 p-0.5 text-[11px] font-semibold shrink-0"
+      role="group"
+      aria-label={lang === 'es' ? 'Idioma' : 'Language'}
+    >
+      <button
+        type="button"
+        onClick={() => setLang('es')}
+        className={`px-2 py-1 rounded-full transition-colors ${
+          lang === 'es' ? 'bg-oak-800 text-white' : 'text-oak-700 hover:text-oak-900'
+        }`}
+      >
+        ESPAÑOL
+      </button>
+      <button
+        type="button"
+        onClick={() => setLang('en')}
+        className={`px-2 py-1 rounded-full transition-colors ${
+          lang === 'en' ? 'bg-oak-800 text-white' : 'text-oak-700 hover:text-oak-900'
+        }`}
+      >
+        ENGLISH
+      </button>
+    </div>
+  )
+}
+
+function Shell({ children, tab, setTab, isOwner, perms, lang, setLang, business }) {
   const items = NAV.filter((n) => canAccess(n.need, { isOwner, perms }))
+  const logoSrc = business?.logo_url || '/logo-store.png'
+  const brandName = business?.business_name || 'Beds & Sofas'
   return (
     <div className="min-h-screen bg-[#F4F1EC] text-oak-900 flex flex-col md:flex-row">
-      <aside className="md:w-60 bg-white border-b md:border-b-0 md:border-r border-oak-100 md:min-h-screen md:flex md:flex-col shrink-0">
-        <div className="h-14 px-4 flex items-center justify-between gap-2 border-b border-oak-100">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img src="/logo-store.png" alt="Beds & Sofas" className="h-8 w-8 rounded-lg object-cover shrink-0" />
+      <aside className="md:w-64 bg-white border-b md:border-b-0 md:border-r border-oak-100 md:min-h-screen md:flex md:flex-col shrink-0">
+        <div className="h-14 px-3.5 flex items-center justify-between gap-2 border-b border-oak-100">
+          <div className="flex items-center gap-2 min-w-0">
+            <img src={logoSrc} alt={brandName} className="h-8 w-8 rounded-lg object-cover shrink-0 border border-oak-100" />
             <div className="min-w-0">
-              <p className="text-sm font-semibold truncate">Beds & Sofas</p>
+              <p className="text-sm font-semibold truncate">{brandName}</p>
               <p className="text-[10px] text-oak-500 uppercase tracking-wide">
                 {isOwner ? (lang === 'es' ? 'Propietario' : 'Owner') : lang === 'es' ? 'Equipo' : 'Staff'}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'es' ? 'en' : 'es')}
-            className="text-xs font-semibold px-2.5 py-1 rounded-full border border-oak-200 text-oak-700 hover:bg-oak-50 shrink-0"
-          >
-            {lang === 'es' ? 'ES' : 'EN'}
-          </button>
+          <div className="md:hidden">
+            <AdminLangSwitch lang={lang} setLang={setLang} />
+          </div>
+        </div>
+        <div className="hidden md:flex justify-center px-3 py-2 border-b border-oak-50">
+          <AdminLangSwitch lang={lang} setLang={setLang} />
         </div>
 
         <nav className="p-2 flex md:flex-col gap-1 overflow-x-auto">
@@ -212,13 +248,6 @@ function Shell({ children, tab, setTab, isOwner, perms, lang, setLang }) {
           </Link>
           {hasClerk && <UserButton />}
         </header>
-        {IS_PROD && IS_DEV_CLERK_KEY && (
-          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900">
-            {lang === 'es'
-              ? 'Atención: se está usando una clave de desarrollo de Clerk en producción.'
-              : 'Warning: a Clerk development key is active in production.'}
-          </div>
-        )}
         <main className="p-4 sm:p-6 max-w-6xl mx-auto">{children}</main>
       </div>
     </div>
@@ -516,7 +545,7 @@ function ProductsPanel({ lang, user, canEditFull, refreshStore }) {
       categoryId: p.categoryId || categories[0]?.id || '',
       price: String(p.price ?? ''),
       compareAt: p.compareAt != null ? String(p.compareAt) : '',
-      stock: String(p.stock ?? 0),
+      stock: String(p.physicalStock ?? p.stock ?? 0),
       sku: p.sku || '',
       colors: (p.colors || []).join(', '),
       sizes: (p.sizes || []).join(', '),
@@ -1165,7 +1194,9 @@ function ProductsPanel({ lang, user, canEditFull, refreshStore }) {
         {loading && <p className="text-sm text-oak-400">{lang === 'es' ? 'Cargando catálogo…' : 'Loading catalog…'}</p>}
 
         {filtered.map((p) => {
-          const draftVal = stockDrafts[p.id] !== undefined ? stockDrafts[p.id] : p.stock
+          const physStock = p.physicalStock ?? p.stock ?? 0
+          const resStock = p.reservedStock ?? 0
+          const draftVal = stockDrafts[p.id] !== undefined ? stockDrafts[p.id] : physStock
           const isLow = p.stock > 0 && p.stock < 3
           return (
             <div
@@ -1202,7 +1233,15 @@ function ProductsPanel({ lang, user, canEditFull, refreshStore }) {
                     <span className="line-through ml-1.5 text-oak-400">{formatPrice(p.compareAt)}</span>
                   )}
                   {' · '}
-                  Stock: <span className={p.stock === 0 ? 'text-red-600 font-semibold' : isLow ? 'text-amber-700 font-semibold' : ''}>{p.stock}</span>
+                  {lang === 'es' ? 'Disponible' : 'Available'}:{' '}
+                  <span className={p.stock === 0 ? 'text-red-600 font-semibold' : isLow ? 'text-amber-700 font-semibold' : ''}>
+                    {p.stock}
+                  </span>
+                  {resStock > 0 && (
+                    <span className="text-amber-700 ml-1">
+                      ({physStock} {lang === 'es' ? 'físico' : 'physical'} · {resStock} {lang === 'es' ? 'reservado' : 'reserved'})
+                    </span>
+                  )}
                   {p.sku ? ` · SKU ${p.sku}` : ''}
                 </p>
               </div>
@@ -1212,12 +1251,12 @@ function ProductsPanel({ lang, user, canEditFull, refreshStore }) {
                   <input
                     type="number"
                     min="0"
-                    aria-label="Stock"
+                    aria-label={lang === 'es' ? 'Stock físico' : 'Physical stock'}
                     className="w-20 input py-1.5 tabular-nums text-center"
                     value={draftVal}
                     onChange={(e) => setStockDrafts({ ...stockDrafts, [p.id]: e.target.value })}
                   />
-                  {String(draftVal) !== String(p.stock) && (
+                  {String(draftVal) !== String(physStock) && (
                     <button
                       type="button"
                       onClick={() => applyStock(p, draftVal)}
@@ -1228,7 +1267,7 @@ function ProductsPanel({ lang, user, canEditFull, refreshStore }) {
                   )}
                 </div>
 
-                {p.stock > 0 && (
+                {physStock > 0 && (
                   <button
                     type="button"
                     onClick={() => applyStock(p, 0)}
@@ -1304,11 +1343,13 @@ function ProductsPanel({ lang, user, canEditFull, refreshStore }) {
   )
 }
 
-function OrdersPanel({ lang, user }) {
+function OrdersPanel({ lang, user, refreshStore }) {
   const [orders, setOrders] = useState([])
   const [statusFilter, setStatusFilter] = useState('all')
   const [err, setErr] = useState('')
+  const [msg, setMsg] = useState('')
   const [loading, setLoading] = useState(true)
+  const [releasing, setReleasing] = useState(false)
 
   const actorEmail = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || null
 
@@ -1335,6 +1376,7 @@ function OrdersPanel({ lang, user }) {
 
   const setStatus = async (order, status) => {
     setErr('')
+    setMsg('')
     try {
       await updateOrderStatus(order.id, status)
       await logActivity({
@@ -1346,18 +1388,81 @@ function OrdersPanel({ lang, user }) {
         meta: { order_number: order.order_number, status },
       })
       await load()
+      refreshStore?.()
     } catch (e) {
       setErr(formatSupabaseError(e))
     }
   }
 
+  const handleReleaseExpired = async () => {
+    setErr('')
+    setMsg('')
+    setReleasing(true)
+    try {
+      const count = await releaseExpiredReservations()
+      setMsg(
+        lang === 'es'
+          ? count > 0
+            ? `Se han liberado ${count} reservas caducadas.`
+            : 'No hay reservas caducadas pendientes.'
+          : count > 0
+            ? `Released ${count} expired reservation(s).`
+            : 'No expired pending reservations found.'
+      )
+      await load()
+      refreshStore?.()
+    } catch (e) {
+      setErr(formatSupabaseError(e))
+    } finally {
+      setReleasing(false)
+    }
+  }
+
+  const stockStateBadge = (o) => {
+    if (!o.stock_state || o.stock_state === 'none') return null
+    if (o.stock_state === 'reserved') {
+      return (
+        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900">
+          {lang === 'es' ? 'Reserva temporal' : 'Stock reserved'}
+        </span>
+      )
+    }
+    if (o.stock_state === 'committed') {
+      return (
+        <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900">
+          {lang === 'es' ? 'Stock descontado' : 'Stock committed'}
+        </span>
+      )
+    }
+    return (
+      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-stone-100 border border-stone-200 text-stone-700">
+        {lang === 'es' ? 'Reserva liberada' : 'Stock released'}
+      </span>
+    )
+  }
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2.5">
         <h1 className="font-display text-2xl font-semibold flex-1">
           {lang === 'es' ? 'Pedidos' : 'Orders'}
         </h1>
-        <button type="button" onClick={load} className="btn-secondary text-sm">
+        <button
+          type="button"
+          onClick={handleReleaseExpired}
+          disabled={releasing}
+          className="btn-secondary text-xs sm:text-sm"
+        >
+          <Clock className="w-4 h-4" />
+          {releasing
+            ? lang === 'es'
+              ? 'Liberando…'
+              : 'Releasing…'
+            : lang === 'es'
+              ? 'Liberar reservas caducadas'
+              : 'Release expired holds'}
+        </button>
+        <button type="button" onClick={load} className="btn-secondary text-xs sm:text-sm">
           <RefreshCw className="w-4 h-4" />
           {lang === 'es' ? 'Actualizar' : 'Refresh'}
         </button>
@@ -1387,7 +1492,8 @@ function OrdersPanel({ lang, user }) {
         ))}
       </div>
 
-      {err && <p className="text-sm text-red-600">{err}</p>}
+      {msg && <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2">{msg}</p>}
+      {err && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2">{err}</p>}
       {loading && <p className="text-sm text-oak-400">{lang === 'es' ? 'Cargando pedidos…' : 'Loading orders…'}</p>}
 
       <div className="space-y-3">
@@ -1397,17 +1503,24 @@ function OrdersPanel({ lang, user }) {
             <div key={o.id} className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card space-y-3">
               <div className="flex flex-wrap justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <p className="font-semibold text-sm text-oak-900">{o.order_number}</p>
                     <span className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full ${badge.cls}`}>
                       {lang === 'es' ? badge.es : badge.en}
                     </span>
+                    {stockStateBadge(o)}
                   </div>
                   <p className="text-xs text-oak-600 mt-1">
                     {o.customer_name} · {o.customer_phone}
                     {o.customer_email ? ` · ${o.customer_email}` : ''}
                   </p>
                   <p className="text-xs text-oak-500 mt-0.5">{o.delivery_address}</p>
+                  {o.expires_at && o.stock_state === 'reserved' && (
+                    <p className="text-[11px] text-amber-800 mt-0.5 tabular-nums">
+                      {lang === 'es' ? 'Reserva válida hasta:' : 'Hold expires:'}{' '}
+                      {new Date(o.expires_at).toLocaleString()}
+                    </p>
+                  )}
                   {o.notes && <p className="text-xs text-oak-500 italic mt-0.5">“{o.notes}”</p>}
                 </div>
                 <div className="text-right">
@@ -1719,10 +1832,11 @@ function DeliveriesPanel({ lang, user }) {
   )
 }
 
-function EmployeesPanel({ lang, user }) {
+function EmployeesPanel({ lang, user, reloadAccess }) {
   const [list, setList] = useState([])
   const [err, setErr] = useState('')
   const [info, setInfo] = useState('')
+  const [confirmAction, setConfirmAction] = useState(null) // { userId, type: 'grant_owner' | 'step_down', label }
 
   const actorEmail = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || null
 
@@ -1739,6 +1853,11 @@ function EmployeesPanel({ lang, user }) {
     load()
   }, [load])
 
+  const ownersCount = useMemo(
+    () => list.filter((p) => p.role === 'owner').length,
+    [list]
+  )
+
   const changeRole = async (targetUser, newRole) => {
     setErr('')
     setInfo('')
@@ -1754,6 +1873,37 @@ function EmployeesPanel({ lang, user }) {
       })
       setInfo(lang === 'es' ? 'Rol actualizado' : 'Role updated')
       await load()
+    } catch (e) {
+      setErr(formatSupabaseError(e))
+    }
+  }
+
+  const runOwnershipAction = async (targetUserId, action, demoteTo = 'staff') => {
+    setErr('')
+    setInfo('')
+    try {
+      await manageOwnership(targetUserId, action, demoteTo)
+      await logActivity({
+        actorId: user?.id,
+        actorEmail,
+        action: action === 'grant_owner' ? 'ownership.granted' : 'ownership.stepped_down',
+        entityType: 'profile',
+        entityId: targetUserId,
+      })
+      setConfirmAction(null)
+      setInfo(
+        action === 'grant_owner'
+          ? lang === 'es'
+            ? 'Propietario secundario añadido. Pídele que pruebe su acceso antes de ceder tu rol.'
+            : 'Co-owner granted. Have them confirm sign-in and dashboard access before stepping down.'
+          : lang === 'es'
+            ? 'Cambio de propiedad completado.'
+            : 'Ownership step-down completed.'
+      )
+      await load()
+      if (targetUserId === user?.id && action === 'step_down') {
+        reloadAccess?.()
+      }
     } catch (e) {
       setErr(formatSupabaseError(e))
     }
@@ -1801,87 +1951,185 @@ function EmployeesPanel({ lang, user }) {
   return (
     <div className="space-y-4">
       <h1 className="font-display text-2xl font-semibold">
-        {lang === 'es' ? 'Equipo y permisos' : 'Team & permissions'}
+        {lang === 'es' ? 'Equipo y transferencia de propiedad' : 'Team & ownership'}
       </h1>
 
-      <div className="rounded-2xl border border-oak-100 bg-white p-4 text-sm text-oak-600 shadow-card">
-        <p className="font-semibold text-oak-900 mb-1.5">
-          {lang === 'es' ? 'Cómo añadir un nuevo empleado' : 'How to add a new staff member'}
-        </p>
-        <ol className="list-decimal pl-5 space-y-1">
-          <li>
-            {lang === 'es'
-              ? 'En Clerk Dashboard → Users → Invite, envía invitación al email del empleado (o pídele que inicie sesión en /admin).'
-              : 'In Clerk Dashboard → Users → Invite, invite the employee email (or ask them to sign in at /admin).'}
-          </li>
-          <li>
-            {lang === 'es'
-              ? 'Su cuenta aparecerá abajo como "customer". Pulsa "Hacer empleado" para darle acceso.'
-              : 'Their account appears below as "customer". Click "Make staff" to grant access.'}
-          </li>
-          <li>
-            {lang === 'es'
-              ? 'Activa exactamente los módulos que necesita (ej. solo Inventario o Pedidos).'
-              : 'Toggle the exact modules they need (e.g. Inventory or Orders only).'}
-          </li>
-        </ol>
+      <div className="grid md:grid-cols-2 gap-3">
+        <div className="rounded-2xl border border-oak-100 bg-white p-4 text-sm text-oak-600 shadow-card">
+          <p className="font-semibold text-oak-900 mb-1.5">
+            {lang === 'es' ? 'Cómo añadir un empleado' : 'How to add a staff member'}
+          </p>
+          <ol className="list-decimal pl-5 space-y-1 text-xs sm:text-sm">
+            <li>
+              {lang === 'es'
+                ? 'Invítale en Clerk o pídele que inicie sesión una vez en /admin.'
+                : 'Invite them in Clerk or ask them to sign in once at /admin.'}
+            </li>
+            <li>
+              {lang === 'es'
+                ? 'Aparecerá abajo como "customer". Pulsa "Hacer empleado".'
+                : 'They appear below as "customer". Click "Make staff".'}
+            </li>
+            <li>
+              {lang === 'es'
+                ? 'Activa exactamente los módulos que necesita.'
+                : 'Toggle only the exact module permissions they need.'}
+            </li>
+          </ol>
+        </div>
+
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-sm text-oak-700 shadow-card">
+          <p className="font-semibold text-oak-900 mb-1.5 flex items-center gap-1.5">
+            <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0" />
+            {lang === 'es' ? 'Traspaso seguro al propietario real' : 'Safe handoff to business owner'}
+          </p>
+          <ol className="list-decimal pl-5 space-y-1 text-xs sm:text-sm">
+            <li>
+              {lang === 'es'
+                ? 'Pide al propietario del negocio que inicie sesión en /admin.'
+                : 'Ask the business owner to sign in once at /admin.'}
+            </li>
+            <li>
+              {lang === 'es'
+                ? 'Pulsa "Conceder propietario" en su fila: ambos tendréis acceso propietario temporalmente para verificarlo.'
+                : 'Click "Make owner" on their row — both accounts remain active owners so nothing locks out.'}
+            </li>
+            <li>
+              {lang === 'es'
+                ? 'Cuando confirme que su cuenta funciona, puedes pulsar "Ceder rol de propietario" en la tuya (el último propietario está protegido).'
+                : 'Once they confirm access works, click "Step down to staff" on your own account (the last active owner cannot be removed).'}
+            </li>
+          </ol>
+        </div>
       </div>
 
-      {err && <p className="text-sm text-red-600">{err}</p>}
-      {info && <p className="text-sm text-emerald-700">{info}</p>}
+      {err && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2">{err}</p>}
+      {info && <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2">{info}</p>}
 
       <div className="space-y-3">
-        {list.map((p) => (
-          <div key={p.id} className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="font-semibold text-sm text-oak-900">{p.full_name || p.email || p.id}</p>
-                <p className="text-xs text-oak-500">
-                  {p.email || '—'} · <span className="font-mono text-[11px]">{p.id}</span>
-                </p>
+        {list.map((p) => {
+          const isSelf = p.id === user?.id
+          const canStepDown = p.role === 'owner' && ownersCount >= 2
+          const isConfirming = confirmAction?.userId === p.id
+          return (
+            <div key={p.id} className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-sm text-oak-900">
+                    {p.full_name || p.email || p.id}
+                    {isSelf && (
+                      <span className="ml-2 text-[11px] font-medium text-oak-500">
+                        ({lang === 'es' ? 'Tú' : 'You'})
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-xs text-oak-500">
+                    {p.email || '—'} · <span className="font-mono text-[11px]">{p.id}</span>
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold uppercase chip">{p.role}</span>
+                  {p.role === 'customer' && (
+                    <button
+                      type="button"
+                      onClick={() => changeRole(p, 'staff')}
+                      className="btn-primary text-xs px-3 py-1.5 min-h-[36px]"
+                    >
+                      {lang === 'es' ? 'Hacer empleado' : 'Make staff'}
+                    </button>
+                  )}
+                  {p.role === 'staff' && (
+                    <button
+                      type="button"
+                      onClick={() => changeRole(p, 'customer')}
+                      className="btn-secondary text-xs px-3 py-1.5 min-h-[36px]"
+                    >
+                      {lang === 'es' ? 'Revocar acceso' : 'Revoke access'}
+                    </button>
+                  )}
+                  {p.role !== 'owner' && !isConfirming && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmAction({
+                          userId: p.id,
+                          type: 'grant_owner',
+                          label: p.full_name || p.email || p.id,
+                        })
+                      }
+                      className="text-xs font-medium px-3 py-1.5 rounded-full border border-amber-300 text-amber-900 bg-amber-50 hover:bg-amber-100 min-h-[36px]"
+                    >
+                      {lang === 'es' ? 'Conceder propietario' : 'Make owner'}
+                    </button>
+                  )}
+                  {canStepDown && !isConfirming && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmAction({
+                          userId: p.id,
+                          type: 'step_down',
+                          label: p.full_name || p.email || p.id,
+                        })
+                      }
+                      className="text-xs font-medium px-3 py-1.5 rounded-full border border-oak-300 text-oak-800 hover:bg-oak-50 min-h-[36px]"
+                    >
+                      {lang === 'es' ? 'Ceder rol de propietario' : 'Step down to staff'}
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold uppercase chip">{p.role}</span>
-                {p.role === 'customer' && (
-                  <button
-                    type="button"
-                    onClick={() => changeRole(p, 'staff')}
-                    className="btn-primary text-xs px-3 py-1.5 min-h-[36px]"
-                  >
-                    {lang === 'es' ? 'Hacer empleado' : 'Make staff'}
-                  </button>
-                )}
-                {p.role === 'staff' && (
-                  <button
-                    type="button"
-                    onClick={() => changeRole(p, 'customer')}
-                    className="btn-secondary text-xs px-3 py-1.5 min-h-[36px]"
-                  >
-                    {lang === 'es' ? 'Revocar acceso' : 'Revoke access'}
-                  </button>
-                )}
-              </div>
-            </div>
 
-            {p.role === 'staff' && (
-              <div className="flex flex-wrap gap-2 text-xs pt-1 border-t border-oak-50">
-                {Object.keys(permLabels).map((k) => (
-                  <label
-                    key={k}
-                    className="flex items-center gap-1.5 border border-oak-200 rounded-full px-3 py-1.5 cursor-pointer hover:bg-oak-50"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={!!p.permissions?.[k]}
-                      onChange={(e) => togglePerm(p.id, k, e.target.checked)}
-                    />
-                    {lang === 'es' ? permLabels[k].es : permLabels[k].en}
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
+              {isConfirming && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-amber-950 font-medium">
+                    {confirmAction.type === 'grant_owner'
+                      ? lang === 'es'
+                        ? `¿Confirmas conceder rol de PROPIETARIO a ${confirmAction.label}?`
+                        : `Confirm granting OWNER access to ${confirmAction.label}?`
+                      : lang === 'es'
+                        ? `¿Confirmas pasar a ${confirmAction.label} de Propietario a Empleado?`
+                        : `Confirm stepping ${confirmAction.label} down from Owner to Staff?`}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => runOwnershipAction(p.id, confirmAction.type, 'staff')}
+                      className="px-3 py-1.5 rounded-full bg-oak-800 text-white font-semibold"
+                    >
+                      {lang === 'es' ? 'Confirmar' : 'Confirm'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmAction(null)}
+                      className="px-3 py-1.5 rounded-full border border-oak-200 bg-white text-oak-700"
+                    >
+                      {lang === 'es' ? 'Cancelar' : 'Cancel'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {p.role === 'staff' && (
+                <div className="flex flex-wrap gap-2 text-xs pt-1 border-t border-oak-50">
+                  {Object.keys(permLabels).map((k) => (
+                    <label
+                      key={k}
+                      className="flex items-center gap-1.5 border border-oak-200 rounded-full px-3 py-1.5 cursor-pointer hover:bg-oak-50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={!!p.permissions?.[k]}
+                        onChange={(e) => togglePerm(p.id, k, e.target.checked)}
+                      />
+                      {lang === 'es' ? permLabels[k].es : permLabels[k].en}
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          )
+        })}
         {!list.length && (
           <p className="text-sm text-oak-400">
             {lang === 'es' ? 'No hay perfiles registrados todavía.' : 'No profiles recorded yet.'}
@@ -1894,6 +2142,7 @@ function EmployeesPanel({ lang, user }) {
 
 function SettingsPanel({ lang, user, refreshStore }) {
   const [form, setForm] = useState(null)
+  const [uploadingLogo, setUploadingLogo] = useState(false)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
   const actorEmail = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || null
@@ -1901,17 +2150,25 @@ function SettingsPanel({ lang, user, refreshStore }) {
   useEffect(() => {
     fetchBusinessSettings()
       .then((d) =>
-        setForm(
-          d || {
-            business_name: 'Beds & Sofas Spain',
-            whatsapp_number: '34693477440',
-            email: '',
-            address_line: 'C. Maestro Torralba, Local 3 & 9 · C.C. Zeniamar',
-            city: 'La Zenia, Alicante',
-            postal_code: '03189',
-            default_locale: 'es',
-          }
-        )
+        setForm({
+          business_name: 'Beds & Sofas Spain',
+          whatsapp_number: '34693477440',
+          email: '',
+          address_line: 'C. Maestro Torralba, Local 3 & 9 · C.C. Zeniamar',
+          city: 'La Zenia, Alicante',
+          postal_code: '03189',
+          default_locale: 'es',
+          logo_url: '/logo-store.png',
+          description_es: '',
+          description_en: '',
+          opening_hours_es: '',
+          opening_hours_en: '',
+          instagram_url: '',
+          facebook_url: '',
+          maps_url: '',
+          reservation_minutes: 120,
+          ...(d || {}),
+        })
       )
       .catch((e) => setErr(formatSupabaseError(e)))
   }, [])
@@ -1945,29 +2202,113 @@ function SettingsPanel({ lang, user, refreshStore }) {
     { key: 'address_line', es: 'Dirección del showroom', en: 'Showroom street address' },
     { key: 'city', es: 'Ciudad / Provincia', en: 'City / Province' },
     { key: 'postal_code', es: 'Código postal', en: 'Postal code' },
+    { key: 'opening_hours_es', es: 'Horario (Español)', en: 'Opening hours (Spanish)' },
+    { key: 'opening_hours_en', es: 'Horario (Inglés)', en: 'Opening hours (English)' },
+    { key: 'maps_url', es: 'Enlace de Google Maps (https://…)', en: 'Google Maps URL (https://…)' },
+    { key: 'instagram_url', es: 'Enlace de Instagram (https://…)', en: 'Instagram URL (https://…)' },
+    { key: 'facebook_url', es: 'Enlace de Facebook (https://…)', en: 'Facebook URL (https://…)' },
   ]
 
   return (
-    <form onSubmit={save} className="space-y-4 max-w-xl bg-white rounded-2xl border border-oak-100 p-5 shadow-card">
+    <form onSubmit={save} className="space-y-4 max-w-2xl bg-white rounded-2xl border border-oak-100 p-5 shadow-card">
       <h1 className="font-display text-2xl font-semibold">
-        {lang === 'es' ? 'Ajustes del negocio' : 'Business settings'}
+        {lang === 'es' ? 'Ajustes del negocio y tienda' : 'Business & storefront settings'}
       </h1>
       {form && (
         <>
-          {fields.map((f) => (
-            <div key={f.key}>
-              <label className="label">{lang === 'es' ? f.es : f.en}</label>
+          <div className="rounded-xl border border-oak-100 bg-linen-50 p-4 flex flex-wrap items-center gap-4">
+            <img
+              src={form.logo_url || '/logo-store.png'}
+              alt="Logo"
+              className="h-14 w-14 rounded-xl object-cover border border-oak-200 bg-white shrink-0"
+            />
+            <div className="flex-1 min-w-[200px] space-y-2">
+              <label className="label">{lang === 'es' ? 'Logo de la tienda' : 'Store logo'}</label>
+              <div className="flex flex-wrap gap-2">
+                <label className="btn-secondary text-xs cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  {uploadingLogo
+                    ? lang === 'es' ? 'Subiendo…' : 'Uploading…'
+                    : lang === 'es' ? 'Subir imagen' : 'Upload image'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={uploadingLogo}
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0]
+                      if (!file) return
+                      setUploadingLogo(true)
+                      setErr('')
+                      try {
+                        const url = await uploadBrandLogo(file)
+                        setForm((prev) => ({ ...prev, logo_url: url }))
+                      } catch (ex) {
+                        setErr(formatSupabaseError(ex))
+                      } finally {
+                        setUploadingLogo(false)
+                        e.target.value = ''
+                      }
+                    }}
+                  />
+                </label>
+                <input
+                  className="input flex-1 text-xs"
+                  placeholder="https://… o /logo-store.png"
+                  value={form.logo_url || ''}
+                  onChange={(e) => setForm({ ...form, logo_url: e.target.value })}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3.5">
+            {fields.map((f) => (
+              <div key={f.key}>
+                <label className="label">{lang === 'es' ? f.es : f.en}</label>
+                <input
+                  className="input"
+                  value={form[f.key] || ''}
+                  onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                />
+              </div>
+            ))}
+            <div>
+              <label className="label">{lang === 'es' ? 'Reserva temporal WhatsApp (minutos)' : 'WhatsApp hold duration (minutes)'}</label>
               <input
-                className="input"
-                value={form[f.key] || ''}
-                onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                type="number"
+                min="5"
+                max="10080"
+                className="input tabular-nums"
+                value={form.reservation_minutes ?? 120}
+                onChange={(e) => setForm({ ...form, reservation_minutes: e.target.value })}
               />
             </div>
-          ))}
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="label">{lang === 'es' ? 'Descripción del showroom (Español)' : 'Showroom description (Spanish)'}</label>
+              <textarea
+                className="input min-h-[80px]"
+                value={form.description_es || ''}
+                onChange={(e) => setForm({ ...form, description_es: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">{lang === 'es' ? 'Descripción del showroom (Inglés)' : 'Showroom description (English)'}</label>
+              <textarea
+                className="input min-h-[80px]"
+                value={form.description_en || ''}
+                onChange={(e) => setForm({ ...form, description_en: e.target.value })}
+              />
+            </div>
+          </div>
+
           <div>
             <label className="label">{lang === 'es' ? 'Idioma por defecto' : 'Default language'}</label>
             <select
-              className="input"
+              className="input max-w-xs"
               value={form.default_locale || 'es'}
               onChange={(e) => setForm({ ...form, default_locale: e.target.value })}
             >
@@ -1977,8 +2318,8 @@ function SettingsPanel({ lang, user, refreshStore }) {
           </div>
         </>
       )}
-      {msg && <p className="text-sm text-emerald-700">{msg}</p>}
-      {err && <p className="text-sm text-red-600">{err}</p>}
+      {msg && <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2">{msg}</p>}
+      {err && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2">{err}</p>}
       <button type="submit" className="btn-primary text-sm">
         <Check className="w-4 h-4" />
         {lang === 'es' ? 'Guardar cambios' : 'Save changes'}
@@ -2059,7 +2400,7 @@ function PendingAccessScreen({ user, lang }) {
 function AdminApp() {
   const { user, isLoaded: userLoaded } = useUser()
   const { getToken } = useAuth()
-  const { lang, setLang, refreshProducts } = useStore()
+  const { lang, setLang, refreshProducts, business } = useStore()
   const [tab, setTab] = useState('overview')
   const [profile, setProfile] = useState(null)
   const [perms, setPerms] = useState(null)
@@ -2136,7 +2477,7 @@ function AdminApp() {
   }
 
   return (
-    <Shell tab={tab} setTab={setTab} isOwner={isOwner} perms={perms} lang={lang} setLang={setLang}>
+    <Shell tab={tab} setTab={setTab} isOwner={isOwner} perms={perms} lang={lang} setLang={setLang} business={business}>
       {tab === 'overview' && <Overview lang={lang} isOwner={isOwner} perms={perms} />}
       {tab === 'products' && canAccess('productsOrInventory', { isOwner, perms }) && (
         <ProductsPanel
@@ -2147,7 +2488,7 @@ function AdminApp() {
         />
       )}
       {tab === 'orders' && canAccess('orders', { isOwner, perms }) && (
-        <OrdersPanel lang={lang} user={user} />
+        <OrdersPanel lang={lang} user={user} refreshStore={refreshProducts} />
       )}
       {tab === 'customers' && canAccess('customers', { isOwner, perms }) && (
         <CustomersPanel lang={lang} />
@@ -2155,7 +2496,9 @@ function AdminApp() {
       {tab === 'deliveries' && canAccess('deliveries', { isOwner, perms }) && (
         <DeliveriesPanel lang={lang} user={user} />
       )}
-      {tab === 'employees' && isOwner && <EmployeesPanel lang={lang} user={user} />}
+      {tab === 'employees' && isOwner && (
+        <EmployeesPanel lang={lang} user={user} reloadAccess={loadAccess} />
+      )}
       {tab === 'settings' && canAccess('website', { isOwner, perms }) && (
         <SettingsPanel lang={lang} user={user} refreshStore={refreshProducts} />
       )}
@@ -2167,14 +2510,8 @@ function LoginScreen({ lang, setLang }) {
   return (
     <div className="min-h-screen flex items-center justify-center p-6 bg-[#F4F1EC]">
       <div className="rounded-3xl bg-white border border-oak-100 shadow-lift p-8 max-w-sm w-full text-center">
-        <div className="flex justify-end mb-2">
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'es' ? 'en' : 'es')}
-            className="text-xs font-semibold px-2.5 py-1 rounded-full border border-oak-200 text-oak-700"
-          >
-            {lang === 'es' ? 'ES' : 'EN'}
-          </button>
+        <div className="flex justify-end mb-3">
+          <AdminLangSwitch lang={lang} setLang={setLang} />
         </div>
         <img src="/logo-store.png" alt="Beds & Sofas" className="h-14 w-14 rounded-2xl mx-auto mb-4 object-cover" />
         <h1 className="font-display text-2xl font-semibold mb-1.5">Beds & Sofas Admin</h1>
@@ -2205,8 +2542,8 @@ function SetupScreen({ lang }) {
         </h1>
         <p className="text-sm text-oak-600">
           {lang === 'es'
-            ? 'Añade VITE_CLERK_PUBLISHABLE_KEY en tus variables de entorno (Vercel / .env).'
-            : 'Set VITE_CLERK_PUBLISHABLE_KEY in your environment variables (Vercel / .env).'}
+            ? 'Configura VITE_CLERK_PUBLISHABLE_KEY en tu entorno o en src/lib/config.js.'
+            : 'Configure VITE_CLERK_PUBLISHABLE_KEY in your environment or src/lib/config.js.'}
         </p>
         <Link to="/" className="btn-secondary inline-flex text-sm">
           {lang === 'es' ? 'Volver a la tienda' : 'Back to store'}
@@ -2220,7 +2557,7 @@ export default function Admin() {
   const { lang, setLang } = useStore()
   if (!hasClerk) return <SetupScreen lang={lang} />
   return (
-    <>
+    <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} Clerk={Clerk} afterSignOutUrl="/admin">
       <ClerkLoading>
         <div className="min-h-screen flex items-center justify-center text-sm text-oak-600 bg-[#F4F1EC]">
           {lang === 'es' ? 'Cargando autenticación…' : 'Loading authentication…'}
@@ -2237,9 +2574,14 @@ export default function Admin() {
                 ? 'Comprueba tu clave VITE_CLERK_PUBLISHABLE_KEY y los dominios permitidos en Clerk.'
                 : 'Check VITE_CLERK_PUBLISHABLE_KEY and allowed origins in Clerk.'}
             </p>
-            <Link to="/" className="btn-secondary inline-flex text-sm">
-              {lang === 'es' ? 'Volver a la tienda' : 'Back to store'}
-            </Link>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <button type="button" onClick={() => window.location.reload()} className="btn-primary text-sm">
+                {lang === 'es' ? 'Reintentar' : 'Retry'}
+              </button>
+              <Link to="/" className="btn-secondary inline-flex text-sm">
+                {lang === 'es' ? 'Volver a la tienda' : 'Back to store'}
+              </Link>
+            </div>
           </div>
         </div>
       </ClerkFailed>
@@ -2251,6 +2593,6 @@ export default function Admin() {
           <AdminApp />
         </SignedIn>
       </ClerkLoaded>
-    </>
+    </ClerkProvider>
   )
 }

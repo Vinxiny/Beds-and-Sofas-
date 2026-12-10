@@ -14,37 +14,37 @@
     text-wrap: balance;
   }
   a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-    @apply outline-none ring-2 ring-oak-500 ring-offset-2 ring-offset-linen-100;
+    @apply outline-none ring-2 ring-oak-700 ring-offset-2 ring-offset-linen-100;
   }
 }
 
 @layer components {
   .plate {
-    @apply rounded-2xl bg-white border border-oak-100 shadow-card;
+    @apply rounded-lg bg-white border border-oak-200/80;
   }
   .plate-hover {
-    @apply plate transition duration-200 hover:shadow-lift hover:border-oak-200;
+    @apply rounded-lg bg-white border border-oak-200/80 transition duration-200 hover:border-oak-300;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-full bg-oak-700 text-white
-      px-5 py-2.5 text-sm font-semibold min-h-[44px] whitespace-nowrap shrink-0
-      hover:bg-oak-800 active:scale-[0.98] transition;
+    @apply inline-flex items-center justify-center gap-2 rounded-md bg-oak-800 text-white
+      px-5 py-2.5 text-sm font-medium min-h-[44px] whitespace-nowrap shrink-0
+      hover:bg-oak-900 active:scale-[0.99] transition duration-150;
   }
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-full border border-oak-300
-      bg-white text-oak-800 px-5 py-2.5 text-sm font-medium min-h-[44px] whitespace-nowrap shrink-0
-      hover:bg-oak-50 active:scale-[0.98] transition;
+    @apply inline-flex items-center justify-center gap-2 rounded-md border border-oak-300
+      bg-white text-oak-900 px-5 py-2.5 text-sm font-medium min-h-[44px] whitespace-nowrap shrink-0
+      hover:bg-linen-200/70 active:scale-[0.99] transition duration-150;
   }
   .chip {
-    @apply inline-flex items-center rounded-full px-3 py-1 text-xs font-medium
-      bg-oak-100 text-oak-700;
+    @apply inline-flex items-center rounded-md px-2.5 py-1 text-xs font-medium
+      bg-linen-200 text-oak-700;
   }
   .label {
-    @apply block text-xs font-medium text-oak-600 mb-1;
+    @apply block text-xs font-medium text-oak-600 mb-1.5;
   }
   .input {
-    @apply w-full rounded-xl border border-oak-200 bg-white px-3 py-2.5 text-sm
-      outline-none focus:border-oak-500 focus:ring-2 focus:ring-oak-200 min-h-[44px];
+    @apply w-full rounded-md border border-oak-200 bg-white px-3.5 py-2.5 text-sm text-oak-900
+      placeholder:text-oak-400 outline-none focus:border-oak-700 focus:ring-1 focus:ring-oak-700 min-h-[44px];
   }
 }
 

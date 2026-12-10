@@ -1,12 +1,24 @@
+import { lazy, Suspense } from 'react'
 import { Routes, Route, Link } from 'react-router-dom'
 import Layout from './components/Layout'
+import PWAStatus from './components/PWAStatus'
 import Home from './pages/Home'
 import Shop from './pages/Shop'
 import Product from './pages/Product'
 import Cart from './pages/Cart'
 import About from './pages/About'
-import Admin from './pages/Admin'
 import { useStore } from './lib/store'
+
+const Admin = lazy(() => import('./pages/Admin'))
+
+function AdminRouteFallback() {
+  const { lang } = useStore()
+  return (
+    <div className="min-h-screen flex items-center justify-center text-sm text-oak-600 bg-[#F4F1EC]">
+      {lang === 'es' ? 'Cargando panel…' : 'Loading admin…'}
+    </div>
+  )
+}
 
 function NotFound() {
   const { lang } = useStore()
@@ -31,23 +43,33 @@ function NotFound() {
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/admin/*" element={<Admin />} />
-      <Route
-        path="/*"
-        element={
-          <Layout>
-            <Routes>
-              <Route index element={<Home />} />
-              <Route path="shop" element={<Shop />} />
-              <Route path="product/:id" element={<Product />} />
-              <Route path="cart" element={<Cart />} />
-              <Route path="about" element={<About />} />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </Layout>
-        }
-      />
-    </Routes>
+    <>
+      <PWAStatus />
+      <Routes>
+        <Route
+          path="/admin/*"
+          element={
+            <Suspense fallback={<AdminRouteFallback />}>
+              <Admin />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/*"
+          element={
+            <Layout>
+              <Routes>
+                <Route index element={<Home />} />
+                <Route path="shop" element={<Shop />} />
+                <Route path="product/:id" element={<Product />} />
+                <Route path="cart" element={<Cart />} />
+                <Route path="about" element={<About />} />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </Layout>
+          }
+        />
+      </Routes>
+    </>
   )
 }

@@ -6,39 +6,37 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: [
-        'logo-store.png',
-        'about-couple.jpg',
-        'about-staff.jpg',
-      ],
+      registerType: 'prompt',
+      includeAssets: [],
       manifest: {
         id: '/',
         name: 'Beds & Sofas Spain',
         short_name: 'Beds & Sofas',
-        description: 'Camas, colchones y sofás en La Zenia, Alicante. Entrega local gratuita.',
+        description:
+          'Showroom de camas, colchones y sofás en La Zenia, Alicante. Entrega local y confirmación por WhatsApp.',
         lang: 'es',
-        theme_color: '#5C4033',
-        background_color: '#F7F3EE',
+        theme_color: '#2C221E',
+        background_color: '#FAF8F5',
         display: 'standalone',
         orientation: 'any',
         start_url: '/',
         scope: '/',
+        categories: ['shopping', 'lifestyle'],
         icons: [
           {
-            src: '/logo-store.png',
+            src: '/pwa-192x192.png',
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/logo-store.png',
+            src: '/pwa-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/logo-store.png',
+            src: '/pwa-maskable-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',
@@ -47,7 +45,10 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,webp}'],
-        navigateFallbackDenylist: [/^\/api\//],
+        globIgnores: ['**/Admin-*.js', '**/clerk-*.js'],
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//, /^\/offline\.html$/],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -65,13 +66,29 @@ export default defineConfig({
                 maxEntries: 20,
                 maxAgeSeconds: 60 * 60 * 24 * 365,
               },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
+            urlPattern: /^https:\/\/.*\.supabase\.co\/storage\/v1\/object\/public\/.*/i,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'product-images-cache',
+              expiration: {
+                maxEntries: 80,
+                maxAgeSeconds: 60 * 60 * 24 * 14,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
             },
           },
         ],
       },
       devOptions: {
-        enabled: true,
-        type: 'module',
+        enabled: false,
       },
     }),
   ],

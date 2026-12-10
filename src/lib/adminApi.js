@@ -87,9 +87,34 @@ export async function fetchOrders({ limit = 100 } = {}) {
   return data || []
 }
 
+/**
+ * Atomic order status transition: commits reserved stock on confirmation,
+ * releases reserved stock or restores committed stock on cancellation.
+ * Falls back to direct status update ONLY if Migration 09 RPC is not yet installed.
+ */
 export async function updateOrderStatus(orderId, status) {
-  const { error } = await supabase.from('orders').update({ status }).eq('id', orderId)
-  if (error) throw error
+  const { data, error: rpcErr } = await supabase.rpc('update_order_status_atomic', {
+    p_order_id: orderId,
+    p_status: status,
+  })
+  if (!rpcErr) return data
+  if (rpcErr.code === 'PGRST202') {
+    const { error } = await supabase.from('orders').update({ status }).eq('id', orderId)
+    if (error) throw error
+    return { order_id: orderId, status, stock_state: 'none' }
+  }
+  throw rpcErr
+}
+
+export async function releaseExpiredReservations() {
+  const { data, error } = await supabase.rpc('release_expired_reservations')
+  if (error) {
+    if (error.code === 'PGRST202') {
+      throw new Error('Ejecuta supabase/09_final_completion.sql en Supabase para habilitar la liberación automática de reservas.')
+    }
+    throw error
+  }
+  return Number(data || 0)
 }
 
 export async function fetchAllProfilesForAdmin() {
@@ -128,6 +153,21 @@ export async function setStaffRole(userId, role) {
   }
   const { error } = await supabase.from('profiles').update({ role }).eq('id', userId)
   if (error) throw error
+}
+
+export async function manageOwnership(targetUserId, action, demoteTo = 'staff') {
+  const { data, error } = await supabase.rpc('manage_ownership', {
+    p_target_user_id: targetUserId,
+    p_action: action,
+    p_demote_to: demoteTo,
+  })
+  if (error) {
+    if (error.code === 'PGRST202') {
+      throw new Error('Ejecuta supabase/09_final_completion.sql en Supabase para habilitar la transferencia segura de propiedad.')
+    }
+    throw error
+  }
+  return data
 }
 
 export async function fetchCustomersOverview() {
@@ -241,7 +281,7 @@ export async function fetchBusinessSettings() {
 }
 
 export async function updateBusinessSettings(patch) {
-  const clean = {
+  const baseClean = {
     business_name: patch.business_name?.trim() || 'Beds & Sofas Spain',
     whatsapp_number: String(patch.whatsapp_number || '').replace(/\D/g, '') || '34693477440',
     email: patch.email?.trim() || null,
@@ -251,11 +291,38 @@ export async function updateBusinessSettings(patch) {
     default_locale: patch.default_locale === 'en' ? 'en' : 'es',
     updated_at: new Date().toISOString(),
   }
+
+  const extendedClean = {
+    ...baseClean,
+    logo_url: patch.logo_url?.trim() || null,
+    description_es: patch.description_es?.trim() || null,
+    description_en: patch.description_en?.trim() || null,
+    opening_hours_es: patch.opening_hours_es?.trim() || null,
+    opening_hours_en: patch.opening_hours_en?.trim() || null,
+    instagram_url: patch.instagram_url?.trim() || null,
+    facebook_url: patch.facebook_url?.trim() || null,
+    maps_url: patch.maps_url?.trim() || null,
+    reservation_minutes: Math.max(5, Math.min(10080, parseInt(patch.reservation_minutes, 10) || 120)),
+  }
+
   const { error } = await supabase
     .from('business_settings')
-    .upsert({ id: 1, ...clean })
-  if (error) throw error
-  return clean
+    .upsert({ id: 1, ...extendedClean })
+
+  if (error) {
+    const msg = String(error.message || '')
+    if (error.code === '42703' || error.code === 'PGRST204' || msg.includes('column')) {
+      const { error: baseErr } = await supabase
+        .from('business_settings')
+        .upsert({ id: 1, ...baseClean })
+      if (baseErr) throw baseErr
+      throw new Error(
+        'Datos básicos guardados, pero ejecuta supabase/09_final_completion.sql en Supabase para guardar logo, horario, descripción, redes sociales y tiempo de reserva.'
+      )
+    }
+    throw error
+  }
+  return extendedClean
 }
 
 export async function createCategory({ nameEs, nameEn, sortOrder = 10 }) {
