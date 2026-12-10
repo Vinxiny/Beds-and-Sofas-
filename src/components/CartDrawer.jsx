@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { X, Minus, Plus, Trash2, ArrowRight, ShoppingBag, WifiOff } from 'lucide-react'
+import { X, Minus, Plus, Trash2, ArrowRight, ShoppingCart, WifiOff } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { formatPrice } from '../lib/products'
 import FurniturePlaceholder from './FurniturePlaceholder'
@@ -34,9 +34,9 @@ export default function CartDrawer() {
       <aside className="relative z-10 w-full max-w-md bg-white h-full flex flex-col border-l border-oak-200 shadow-lift">
         <div className="px-5 h-16 border-b border-oak-200/80 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5">
-            <ShoppingBag className="w-4 h-4 text-oak-800" />
+            <ShoppingCart className="w-4 h-4 text-oak-800" />
             <h2 id="cart-drawer-title" className="font-display text-xl font-semibold text-oak-900">
-              {lang === 'es' ? 'Tu selección' : 'Your bag'}
+              {lang === 'es' ? 'Carrito' : 'Cart'}
             </h2>
             <span className="text-xs text-oak-500 tabular-nums">({cartCount})</span>
           </div>
@@ -44,7 +44,7 @@ export default function CartDrawer() {
             type="button"
             onClick={() => setCartDrawerOpen(false)}
             className="p-2 rounded-md text-oak-600 hover:bg-linen-200 hover:text-oak-900 min-h-[40px] min-w-[40px] flex items-center justify-center"
-            aria-label={lang === 'es' ? 'Cerrar carrito' : 'Close bag'}
+            aria-label={lang === 'es' ? 'Cerrar carrito' : 'Close cart'}
           >
             <X className="w-4 h-4" />
           </button>
@@ -65,11 +65,11 @@ export default function CartDrawer() {
           {cart.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-12 space-y-4">
               <div className="w-14 h-14 rounded-md bg-linen-200 flex items-center justify-center text-oak-500">
-                <ShoppingBag className="w-6 h-6" />
+                <ShoppingCart className="w-6 h-6" />
               </div>
               <div className="space-y-1">
                 <p className="font-display text-xl font-semibold text-oak-900">
-                  {lang === 'es' ? 'Tu carrito está vacío' : 'Your bag is empty'}
+                  {lang === 'es' ? 'Tu carrito está vacío' : 'Your cart is empty'}
                 </p>
                 <p className="text-sm text-oak-500 max-w-xs">
                   {lang === 'es'
@@ -127,6 +127,11 @@ export default function CartDrawer() {
                           : lang === 'es'
                             ? 'Verificación online'
                             : 'Online verify'}
+                        {isOnline && item.qty > 1 && (
+                          <span className="text-xs font-normal text-oak-500 ml-1.5">
+                            ({formatPrice(item.price)}/{lang === 'es' ? 'ud' : 'ea'})
+                          </span>
+                        )}
                       </p>
 
                       <div className="flex items-center gap-2 mt-2.5">
@@ -173,7 +178,7 @@ export default function CartDrawer() {
           <div className="border-t border-oak-200 p-5 bg-linen-100/70 space-y-3 shrink-0">
             <div className="flex items-baseline justify-between">
               <span className="text-sm text-oak-600">
-                {lang === 'es' ? 'Subtotal estimado' : 'Estimated subtotal'}
+                {lang === 'es' ? 'Total estimado' : 'Estimated total'}
               </span>
               <span className="font-display text-2xl font-semibold text-oak-900 tabular-nums">
                 {isOnline ? formatPrice(cartTotal) : '—'}
@@ -189,7 +194,7 @@ export default function CartDrawer() {
               onClick={() => setCartDrawerOpen(false)}
               className="btn-primary w-full"
             >
-              {lang === 'es' ? 'Ver carrito y tramitar pedido' : 'Review bag & checkout'}
+              {lang === 'es' ? 'Finalizar pedido por WhatsApp' : 'Checkout with WhatsApp'}
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>

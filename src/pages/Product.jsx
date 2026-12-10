@@ -1,14 +1,42 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Check, WifiOff, ZoomIn, X, Truck, ShieldCheck } from 'lucide-react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  WifiOff,
+  ZoomIn,
+  X,
+  Truck,
+  ShieldCheck,
+  FileText,
+  Scale,
+  Share2,
+  MessageCircle,
+} from 'lucide-react'
 import { useStore } from '../lib/store'
 import { formatPrice, isOutOfStock } from '../lib/products'
+import { createQuotationRequest, formatSupabaseError } from '../lib/supabase'
+import { usePageSeo } from '../lib/seo'
 import ProductCard from '../components/ProductCard'
 import FurniturePlaceholder from '../components/FurniturePlaceholder'
 
 export default function Product() {
   const { id } = useParams()
-  const { products, categories, loading, lang, addToCart, setCartDrawerOpen, whatsappNumber, isOnline } = useStore()
+  const {
+    products,
+    categories,
+    loading,
+    lang,
+    addToCart,
+    setCartDrawerOpen,
+    whatsappNumber,
+    isOnline,
+    compareIds,
+    toggleCompare,
+    business,
+  } = useStore()
+
   const [qty, setQty] = useState(1)
   const [color, setColor] = useState(null)
   const [size, setSize] = useState(null)
@@ -16,6 +44,15 @@ export default function Product() {
   const [brokenUrls, setBrokenUrls] = useState({})
   const [addedConfirm, setAddedConfirm] = useState(false)
   const [lightboxOpen, setLightboxOpen] = useState(false)
+  const [sharedCopied, setSharedCopied] = useState(false)
+
+  // Request a Quote modal state
+  const [quoteOpen, setQuoteOpen] = useState(false)
+  const [quoteForm, setQuoteForm] = useState({ name: '', phone: '', email: '', notes: '' })
+  const [quoteSubmitting, setQuoteSubmitting] = useState(false)
+  const [quoteErr, setQuoteErr] = useState('')
+  const [quoteResult, setQuoteResult] = useState(null)
+
   const touchX = useRef(null)
 
   const product = useMemo(
@@ -29,9 +66,51 @@ export default function Product() {
     setBrokenUrls({})
     setAddedConfirm(false)
     setLightboxOpen(false)
+    setQuoteOpen(false)
+    setQuoteResult(null)
+    setQuoteErr('')
     setColor(product?.colors?.[0] || null)
     setSize(product?.sizes?.[0] || null)
   }, [id, product?.id])
+
+  const seoName = product ? (lang === 'es' ? product.nameEs || product.name : product.name) : ''
+  const seoDesc = product ? (lang === 'es' ? product.descriptionEs || product.description : product.description) : ''
+
+  const productSchema = useMemo(() => {
+    if (!product || typeof window === 'undefined') return null
+    return {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: seoName,
+      description: seoDesc || `${seoName} — ${business?.business_name || 'Beds & Sofas Spain'}`,
+      image: product.images?.[0] || `${window.location.origin}/pwa-512x512.png`,
+      sku: product.sku || undefined,
+      offers: {
+        '@type': 'Offer',
+        priceCurrency: 'EUR',
+        price: Number(product.price || 0).toFixed(2),
+        availability: isOutOfStock(product)
+          ? 'https://schema.org/OutOfStock'
+          : 'https://schema.org/InStock',
+      },
+    }
+  }, [product, seoName, seoDesc, business?.business_name])
+
+  usePageSeo({
+    title: product
+      ? `${seoName} · ${business?.business_name || 'Beds & Sofas Spain'}`
+      : lang === 'es'
+        ? 'Producto · Beds & Sofas Spain'
+        : 'Product · Beds & Sofas Spain',
+    description:
+      seoDesc ||
+      (lang === 'es'
+        ? 'Pieza disponible en el showroom de Beds & Sofas Spain en La Zenia, Alicante.'
+        : 'Available at Beds & Sofas Spain showroom in La Zenia, Alicante.'),
+    canonicalPath: `/product/${id}`,
+    image: product?.images?.[0],
+    jsonLd: productSchema,
+  })
 
   if (loading && !product) {
     return (
@@ -61,18 +140,19 @@ export default function Product() {
     )
   }
 
-  const name = lang === 'es' ? product.nameEs || product.name : product.name
-  const desc = lang === 'es' ? product.descriptionEs || product.description : product.description
+  const name = seoName
+  const desc = seoDesc
   const oos = isOutOfStock(product)
   const images = product.images?.length ? product.images : []
   const safeIdx = images.length ? Math.min(imgIdx, images.length - 1) : 0
   const main = images[safeIdx] || null
   const catObj = categories?.find((c) => c.slug === product.category)
   const catLabel = catObj ? (lang === 'es' ? catObj.name_es : catObj.name_en) : product.category
+  const isCompared = compareIds.includes(product.id)
 
-  const related = products
-    .filter((p) => p.id !== product.id && p.category === product.category)
-    .slice(0, 4)
+  const sameCat = products.filter((p) => p.id !== product.id && p.category === product.category)
+  const otherCat = products.filter((p) => p.id !== product.id && p.category !== product.category)
+  const related = [...sameCat, ...otherCat].slice(0, 4)
 
   const prev = () => setImgIdx((i) => (images.length ? (i - 1 + images.length) % images.length : 0))
   const next = () => setImgIdx((i) => (images.length ? (i + 1) % images.length : 0))
@@ -107,10 +187,79 @@ export default function Product() {
     }
   }
 
+  const handleShare = async () => {
+    const shareUrl = window.location.href
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: name, url: shareUrl })
+        return
+      } catch {
+        // fallback to clipboard
+      }
+    }
+    try {
+      await navigator.clipboard?.writeText(shareUrl)
+      setSharedCopied(true)
+      setTimeout(() => setSharedCopied(false), 2000)
+    } catch {
+      // ignore
+    }
+  }
+
+  const submitQuote = async (e) => {
+    e.preventDefault()
+    if (quoteSubmitting || quoteResult) return
+    setQuoteErr('')
+    if (!quoteForm.name.trim() || !quoteForm.phone.trim()) {
+      setQuoteErr(
+        lang === 'es'
+          ? 'Introduce tu nombre y teléfono.'
+          : 'Please enter your name and phone number.'
+      )
+      return
+    }
+    try {
+      setQuoteSubmitting(true)
+      const res = await createQuotationRequest({
+        productId: product.id,
+        productName: name,
+        color,
+        size,
+        quantity: qty,
+        name: quoteForm.name,
+        phone: quoteForm.phone,
+        email: quoteForm.email,
+        notes: quoteForm.notes,
+      })
+
+      const qMsg = [
+        lang === 'es'
+          ? `Hola ${business?.business_name || 'Beds & Sofas Spain'}, solicito presupuesto:`
+          : `Hello ${business?.business_name || 'Beds & Sofas Spain'}, I would like a quote:`,
+        `${lang === 'es' ? 'Ref. presupuesto' : 'Quote ref'}: ${res.quoteNumber}`,
+        `• ${name}${optsLabel ? ` (${optsLabel})` : ''} ×${qty}`,
+        `${lang === 'es' ? 'Nombre' : 'Name'}: ${quoteForm.name.trim()}`,
+        `${lang === 'es' ? 'Teléfono' : 'Phone'}: ${quoteForm.phone.trim()}`,
+        quoteForm.email.trim() ? `Email: ${quoteForm.email.trim()}` : '',
+        quoteForm.notes.trim() ? `${lang === 'es' ? 'Detalles / medidas' : 'Notes / sizes'}: ${quoteForm.notes.trim()}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+
+      setQuoteResult({
+        ...res,
+        waUrl: `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(qMsg)}`,
+      })
+    } catch (ex) {
+      setQuoteErr(formatSupabaseError(ex, lang === 'es' ? 'No se pudo enviar la solicitud.' : 'Could not submit quote request.', lang))
+    } finally {
+      setQuoteSubmitting(false)
+    }
+  }
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-16">
       <div>
-        {/* Clean unboxed Breadcrumb */}
         <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-oak-500 mb-6 flex-wrap">
           <Link to="/" className="hover:text-oak-900">
             {lang === 'es' ? 'Inicio' : 'Home'}
@@ -205,13 +354,51 @@ export default function Product() {
             )}
           </div>
 
-          {/* Right Contiguous Purchase Module */}
+          {/* Right Purchase & Specification Module */}
           <div className="lg:col-span-5 bg-white border border-oak-200/80 rounded-lg p-6 sm:p-8 space-y-6">
             <div>
-              <p className="text-xs uppercase tracking-[0.14em] text-oak-500 mb-2">
-                {catLabel}
-                {product.featured && ` · ${lang === 'es' ? 'Selección Showroom' : 'Curated Piece'}`}
-              </p>
+              <div className="flex items-start justify-between gap-2 mb-2">
+                <p className="text-xs uppercase tracking-[0.14em] text-oak-500">
+                  {catLabel}
+                  {product.featured && ` · ${lang === 'es' ? 'Selección Showroom' : 'Curated Piece'}`}
+                </p>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => toggleCompare(product.id)}
+                    aria-pressed={isCompared}
+                    className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium border ${
+                      isCompared
+                        ? 'bg-oak-900 text-white border-oak-900'
+                        : 'bg-linen-100 text-oak-700 border-oak-200 hover:bg-linen-200'
+                    }`}
+                  >
+                    <Scale className="w-3.5 h-3.5" />
+                    {isCompared
+                      ? lang === 'es'
+                        ? 'En tabla'
+                        : 'Comparing'
+                      : lang === 'es'
+                        ? 'Comparar'
+                        : 'Compare'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleShare}
+                    className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium border bg-linen-100 text-oak-700 border-oak-200 hover:bg-linen-200"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    {sharedCopied
+                      ? lang === 'es'
+                        ? 'Enlace copiado'
+                        : 'Copied'
+                      : lang === 'es'
+                        ? 'Compartir'
+                        : 'Share'}
+                  </button>
+                </div>
+              </div>
+
               <h1 className="font-display text-3xl sm:text-4xl font-semibold text-oak-900 leading-tight">
                 {name}
               </h1>
@@ -368,37 +555,53 @@ export default function Product() {
                   {addedConfirm ? (
                     <>
                       <Check className="w-4 h-4" />
-                      {lang === 'es' ? 'Añadido' : 'Added'}
+                      {lang === 'es' ? 'Añadido al carrito' : 'Added to cart'}
                     </>
                   ) : lang === 'es' ? (
                     'Añadir al carrito'
                   ) : (
-                    'Add to bag'
+                    'Add to cart'
                   )}
                 </button>
               </div>
 
               {addedConfirm && (
                 <div className="rounded-md bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between gap-2 text-sm text-emerald-950">
-                  <span>{lang === 'es' ? 'Pieza guardada en tu carrito.' : 'Saved to your bag.'}</span>
+                  <span>{lang === 'es' ? 'Pieza guardada en tu carrito.' : 'Saved to your cart.'}</span>
                   <button
                     type="button"
                     onClick={() => setCartDrawerOpen(true)}
                     className="font-semibold underline underline-offset-4 whitespace-nowrap"
                   >
-                    {lang === 'es' ? 'Abrir bolsa' : 'Open bag'}
+                    {lang === 'es' ? 'Abrir carrito' : 'Open cart'}
                   </button>
                 </div>
               )}
 
-              <a
-                href={waHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-secondary w-full"
-              >
-                {lang === 'es' ? 'Consultar esta pieza por WhatsApp' : 'Enquire about this piece on WhatsApp'}
-              </a>
+              <div className="grid sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuoteResult(null)
+                    setQuoteErr('')
+                    setQuoteOpen(true)
+                  }}
+                  className="btn-secondary w-full text-xs sm:text-sm"
+                >
+                  <FileText className="w-4 h-4" />
+                  {lang === 'es' ? 'Solicitar presupuesto' : 'Request a quote'}
+                </button>
+
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-secondary w-full text-xs sm:text-sm"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  {lang === 'es' ? 'Consultar por WhatsApp' : 'Ask on WhatsApp'}
+                </a>
+              </div>
             </div>
 
             <div className="pt-2 border-t border-oak-100 space-y-2 text-xs text-oak-600">
@@ -411,8 +614,8 @@ export default function Product() {
               <p className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-oak-700 shrink-0" />
                 {lang === 'es'
-                  ? 'Reserva temporal garantizada tras enviar tu solicitud.'
-                  : 'Temporary stock hold guaranteed upon enquiry submission.'}
+                  ? 'Precios verificados en vivo antes de confirmar por WhatsApp.'
+                  : 'Live database prices verified before WhatsApp confirmation.'}
               </p>
             </div>
           </div>
@@ -422,7 +625,7 @@ export default function Product() {
       {related.length > 0 && (
         <section className="pt-6 border-t border-oak-200/80">
           <h2 className="font-display text-2xl sm:text-3xl font-semibold mb-6 text-oak-900">
-            {lang === 'es' ? 'También en esta colección' : 'Also in this collection'}
+            {lang === 'es' ? 'También te puede interesar' : 'You may also like'}
           </h2>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
             {related.map((p) => (
@@ -454,6 +657,138 @@ export default function Product() {
             className="max-h-[90vh] max-w-full rounded-md object-contain"
             onClick={(e) => e.stopPropagation()}
           />
+        </div>
+      )}
+
+      {quoteOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-oak-900/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="quote-modal-title"
+        >
+          <div className="w-full max-w-lg rounded-lg bg-white border border-oak-200 p-6 shadow-lift space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="quote-modal-title" className="font-display text-2xl font-semibold text-oak-900">
+                  {lang === 'es' ? 'Solicitar presupuesto' : 'Request a quote'}
+                </h2>
+                <p className="text-xs text-oak-500 mt-0.5">
+                  {name}
+                  {optsLabel ? ` (${optsLabel})` : ''} ×{qty}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuoteOpen(false)}
+                className="p-2 rounded-md hover:bg-linen-200 text-oak-600"
+                aria-label={lang === 'es' ? 'Cerrar' : 'Close'}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {quoteResult ? (
+              <div className="space-y-4">
+                <div className="rounded-md bg-emerald-50 border border-emerald-200 p-4 text-sm text-emerald-950 space-y-1">
+                  <p className="font-semibold">
+                    {quoteResult.saved
+                      ? lang === 'es'
+                        ? `Presupuesto registrado (${quoteResult.quoteNumber})`
+                        : `Quote saved (${quoteResult.quoteNumber})`
+                      : lang === 'es'
+                        ? `Solicitud preparada (${quoteResult.quoteNumber})`
+                        : `Quote prepared (${quoteResult.quoteNumber})`}
+                  </p>
+                  <p className="text-xs">
+                    {lang === 'es'
+                      ? 'Pulsa abajo para abrir WhatsApp con tu solicitud y medidas.'
+                      : 'Tap below to open WhatsApp with your quote details.'}
+                  </p>
+                </div>
+
+                <a
+                  href={quoteResult.waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-primary w-full"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  {lang === 'es' ? 'Enviar presupuesto por WhatsApp' : 'Send quote on WhatsApp'}
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setQuoteOpen(false)}
+                  className="btn-secondary w-full"
+                >
+                  {lang === 'es' ? 'Cerrar' : 'Close'}
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={submitQuote} className="space-y-3.5">
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="label">{lang === 'es' ? 'Nombre completo' : 'Full name'} *</label>
+                    <input
+                      className="input"
+                      required
+                      value={quoteForm.name}
+                      onChange={(e) => setQuoteForm({ ...quoteForm, name: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label className="label">{lang === 'es' ? 'Teléfono / WhatsApp' : 'Phone / WhatsApp'} *</label>
+                    <input
+                      className="input"
+                      required
+                      value={quoteForm.phone}
+                      onChange={(e) => setQuoteForm({ ...quoteForm, phone: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="label">{lang === 'es' ? 'Email (opcional)' : 'Email (optional)'}</label>
+                  <input
+                    className="input"
+                    type="email"
+                    value={quoteForm.email}
+                    onChange={(e) => setQuoteForm({ ...quoteForm, email: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="label">
+                    {lang === 'es'
+                      ? 'Medidas personalizadas, tejido o detalles de entrega'
+                      : 'Custom dimensions, upholstery or delivery details'}
+                  </label>
+                  <textarea
+                    className="input min-h-[85px]"
+                    value={quoteForm.notes}
+                    onChange={(e) => setQuoteForm({ ...quoteForm, notes: e.target.value })}
+                    placeholder={
+                      lang === 'es'
+                        ? 'Ej. Tapizado antimanchas beige, entrega en Villamartín…'
+                        : 'e.g. Beige stain-repellent fabric, delivery to Villamartín…'
+                    }
+                  />
+                </div>
+                {quoteErr && (
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                    {quoteErr}
+                  </p>
+                )}
+                <button type="submit" disabled={quoteSubmitting} className="btn-primary w-full">
+                  {quoteSubmitting
+                    ? lang === 'es'
+                      ? 'Preparando solicitud…'
+                      : 'Preparing request…'
+                    : lang === 'es'
+                      ? 'Solicitar presupuesto'
+                      : 'Request a quote'}
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       )}
     </div>

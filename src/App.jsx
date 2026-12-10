@@ -7,6 +7,7 @@ import Shop from './pages/Shop'
 import Product from './pages/Product'
 import Cart from './pages/Cart'
 import About from './pages/About'
+import { DeliveryPage, PrivacyPage, TermsPage, ReturnsPage } from './pages/InfoPages'
 import { useStore } from './lib/store'
 
 const Admin = lazy(() => import('./pages/Admin'))
@@ -64,6 +65,11 @@ export default function App() {
                 <Route path="product/:id" element={<Product />} />
                 <Route path="cart" element={<Cart />} />
                 <Route path="about" element={<About />} />
+                <Route path="showroom" element={<About />} />
+                <Route path="delivery" element={<DeliveryPage />} />
+                <Route path="legal/privacy" element={<PrivacyPage />} />
+                <Route path="legal/terms" element={<TermsPage />} />
+                <Route path="legal/returns" element={<ReturnsPage />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </Layout>

@@ -13,6 +13,7 @@ import { fetchBusinessSettings } from './adminApi'
 const Ctx = createContext(null)
 const CART_KEY = 'bs_cart_v2'
 const LANG_KEY = 'bs_lang_v2'
+const COMPARE_KEY = 'bs_compare_v1'
 
 export function StoreProvider({ children }) {
   const [products, setProducts] = useState([])
@@ -25,6 +26,15 @@ export function StoreProvider({ children }) {
   )
   const [installModalOpen, setInstallModalOpen] = useState(false)
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false)
+  const [compareOpen, setCompareOpen] = useState(false)
+  const [compareIds, setCompareIds] = useState(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(COMPARE_KEY) || '[]')
+      return Array.isArray(parsed) ? parsed.slice(0, 3) : []
+    } catch {
+      return []
+    }
+  })
   const [cart, setCart] = useState(() => {
     try {
       const parsed = JSON.parse(localStorage.getItem(CART_KEY) || '[]')
@@ -88,12 +98,12 @@ export function StoreProvider({ children }) {
       }
     } catch (e) {
       console.error('Storefront load failed:', e)
-      setLoadError(formatSupabaseError(e, 'No se pudo cargar el catálogo'))
+      setLoadError(formatSupabaseError(e, 'Could not load catalogue', lang))
       setProducts([])
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [lang])
 
   useEffect(() => {
     refreshProducts()
@@ -181,6 +191,14 @@ export function StoreProvider({ children }) {
   }, [cart])
 
   useEffect(() => {
+    try {
+      localStorage.setItem(COMPARE_KEY, JSON.stringify(compareIds))
+    } catch {
+      // ignore
+    }
+  }, [compareIds])
+
+  useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = lang === 'es' ? 'es' : 'en'
     }
@@ -261,6 +279,25 @@ export function StoreProvider({ children }) {
   const clearCart = useCallback(() => setCart([]), [])
   const clearPriceNotices = useCallback(() => setPriceNotices([]), [])
 
+  const toggleCompare = useCallback((productId) => {
+    if (!productId) return
+    setCompareIds((prev) => {
+      if (prev.includes(productId)) return prev.filter((id) => id !== productId)
+      if (prev.length >= 3) return [...prev.slice(1), productId]
+      return [...prev, productId]
+    })
+  }, [])
+
+  const clearCompare = useCallback(() => {
+    setCompareIds([])
+    setCompareOpen(false)
+  }, [])
+
+  const compareProducts = useMemo(() => {
+    const byId = Object.fromEntries(products.map((p) => [p.id, p]))
+    return compareIds.map((id) => byId[id]).filter(Boolean)
+  }, [products, compareIds])
+
   const cartTotal = useMemo(
     () => cart.reduce((s, i) => s + Number(i.price || 0) * i.qty, 0),
     [cart]
@@ -323,16 +360,18 @@ export function StoreProvider({ children }) {
           maximumFractionDigits: 2,
         }).format(val)
 
+      const storeLabel = business?.business_name || 'Beds & Sofas Spain'
+
       const lines = verified.items.map((i) => {
         const opts = [i.color, i.size].filter(Boolean).join(', ')
         const suffix = opts ? ` (${opts})` : ''
-        return `• ${i.name}${suffix} ×${i.qty} — ${fmtEuro(i.lineEuros)}`
+        return `• ${i.name}${suffix} ×${i.qty} (${fmtEuro(i.unitEuros)}/ud) — ${fmtEuro(i.lineEuros)}`
       })
 
       const msg = [
         lang === 'es'
-          ? 'Hola, quiero confirmar este pedido en Beds & Sofas:'
-          : 'Hello, I want to confirm this order with Beds & Sofas:',
+          ? `Hola ${storeLabel}, quiero confirmar esta solicitud de pedido:`
+          : `Hello ${storeLabel}, I want to confirm this order request:`,
         '',
         `${lang === 'es' ? 'Referencia' : 'Reference'}: ${verified.orderNumber}`,
         '',
@@ -343,7 +382,7 @@ export function StoreProvider({ children }) {
         `${lang === 'es' ? 'Nombre' : 'Name'}: ${customer.name}`,
         `${lang === 'es' ? 'Teléfono' : 'Phone'}: ${customer.phone}`,
         customer.address
-          ? `${lang === 'es' ? 'Dirección' : 'Address'}: ${customer.address}`
+          ? `${lang === 'es' ? 'Dirección de entrega' : 'Delivery address'}: ${customer.address}`
           : '',
         customer.email ? `Email: ${customer.email}` : '',
         customer.notes
@@ -351,8 +390,8 @@ export function StoreProvider({ children }) {
           : '',
         '',
         lang === 'es'
-          ? 'Nota: El importe oficial corresponde a los precios verificados en tienda. Solicitud de pedido sujeta a confirmación.'
-          : 'Note: Official total reflects verified store prices. Order request pending confirmation.',
+          ? 'Nota: El importe oficial corresponde a los precios verificados en tienda. Entrega y pago pendientes de confirmación directa.'
+          : 'Note: Official total reflects verified store prices. Delivery schedule and payment pending direct store confirmation.',
       ]
         .filter(Boolean)
         .join('\n')
@@ -364,6 +403,7 @@ export function StoreProvider({ children }) {
 
       return {
         url,
+        message: msg,
         orderNumber: verified.orderNumber,
         totalEuros: verified.totalEuros,
         items: verified.items,
@@ -372,7 +412,7 @@ export function StoreProvider({ children }) {
         expiresAt: verified.expiresAt || null,
       }
     },
-    [cart, lang, isOnline, whatsappNumber, clearCart, clearPriceNotices, refreshProducts]
+    [cart, lang, isOnline, whatsappNumber, business?.business_name, clearCart, clearPriceNotices, refreshProducts]
   )
 
   return (
@@ -390,6 +430,12 @@ export function StoreProvider({ children }) {
         setInstallModalOpen,
         cartDrawerOpen,
         setCartDrawerOpen,
+        compareIds,
+        compareProducts,
+        compareOpen,
+        setCompareOpen,
+        toggleCompare,
+        clearCompare,
         refreshProducts,
         cart,
         addToCart,

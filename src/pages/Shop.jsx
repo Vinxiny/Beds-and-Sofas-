@@ -1,9 +1,11 @@
 import { useMemo, useEffect, useState } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
-import { Search, SlidersHorizontal, X } from 'lucide-react'
+import { Search, SlidersHorizontal, X, Compass } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { DEFAULT_CATEGORIES } from '../lib/products'
+import { usePageSeo } from '../lib/seo'
 import ProductCard from '../components/ProductCard'
+import DiscoveryFinder from '../components/DiscoveryFinder'
 
 const PAGE_SIZE = 16
 
@@ -26,10 +28,24 @@ export default function Shop() {
   const [onlyFeatured, setOnlyFeatured] = useState(false)
   const [onlyDiscount, setOnlyDiscount] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [finderOpen, setFinderOpen] = useState(() => params.get('finder') === '1')
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+
+  usePageSeo({
+    title:
+      lang === 'es'
+        ? 'Catálogo · Camas, Colchones y Sofás · Beds & Sofas Spain'
+        : 'Collection · Beds, Mattresses & Sofas · Beds & Sofas Spain',
+    description:
+      lang === 'es'
+        ? 'Explora nuestro catálogo en vivo de camas, canapés, colchones, sofás y muebles en La Zenia, Alicante.'
+        : 'Browse our live catalogue of beds, storage bases, mattresses, sofas and furniture in La Zenia, Alicante.',
+    canonicalPath: '/shop',
+  })
 
   useEffect(() => {
     setCategory(params.get('cat') || 'all')
+    if (params.get('finder') === '1') setFinderOpen(true)
     setVisibleCount(PAGE_SIZE)
   }, [params, setCategory])
 
@@ -134,8 +150,8 @@ export default function Shop() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6 pb-5 border-b border-oak-200/80">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-oak-200/80">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.14em] text-oak-500 mb-1">
             {lang === 'es' ? 'Catálogo Showroom' : 'Showroom Catalogue'}
@@ -160,21 +176,42 @@ export default function Shop() {
           </p>
         </div>
 
-        <button
-          type="button"
-          className="sm:hidden btn-secondary text-sm self-start"
-          onClick={() => setFiltersOpen((v) => !v)}
-        >
-          <SlidersHorizontal className="w-4 h-4" />
-          {lang === 'es' ? 'Filtros' : 'Filters'}
-          {activeFilterCount > 0 && (
-            <span className="text-xs font-semibold tabular-nums">({activeFilterCount})</span>
-          )}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setFinderOpen((v) => !v)}
+            className="btn-secondary text-xs sm:text-sm"
+          >
+            <Compass className="w-4 h-4" />
+            {lang === 'es' ? 'Asistente de elección' : 'Guided finder'}
+          </button>
+
+          <button
+            type="button"
+            className="sm:hidden btn-secondary text-xs sm:text-sm"
+            onClick={() => setFiltersOpen((v) => !v)}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            {lang === 'es' ? 'Filtros' : 'Filters'}
+            {activeFilterCount > 0 && (
+              <span className="text-xs font-semibold tabular-nums">({activeFilterCount})</span>
+            )}
+          </button>
+        </div>
       </div>
 
-      {/* Architectural Filter & Search Toolbar */}
-      <div className="bg-white border border-oak-200/80 rounded-lg p-4 mb-8 space-y-3.5">
+      {finderOpen && (
+        <DiscoveryFinder
+          onClose={() => setFinderOpen(false)}
+          onApplyCategory={(slug) => {
+            selectCategory(slug)
+            setFinderOpen(false)
+          }}
+        />
+      )}
+
+      {/* Filter & Search Toolbar */}
+      <div className="bg-white border border-oak-200/80 rounded-lg p-4 space-y-3.5">
         <div className="flex flex-col md:flex-row gap-3">
           <div className="relative flex-1">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-oak-400" />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ClerkProvider,
@@ -42,8 +42,14 @@ import {
   Phone,
   ShieldAlert,
   Clock,
+  FileText,
 } from 'lucide-react'
-import { CLERK_PUBLISHABLE_KEY } from '../lib/config'
+import {
+  CLERK_PUBLISHABLE_KEY,
+  LANDLINE_NUMBER,
+  VERIFIED_DIRECTIONS_URL,
+  VERIFIED_MAPS_URL,
+} from '../lib/config'
 import {
   setSupabaseClerkToken,
   clearSupabaseClerkToken,
@@ -76,6 +82,8 @@ import {
   createDelivery,
   updateDelivery,
   fetchRecentActivity,
+  fetchQuotations,
+  updateQuotation,
   fetchBusinessSettings,
   updateBusinessSettings,
   createCategory,
@@ -119,6 +127,7 @@ const NAV = [
   { id: 'overview', label: 'Overview', labelEs: 'Resumen', icon: LayoutDashboard, need: null },
   { id: 'products', label: 'Products', labelEs: 'Productos', icon: Package, need: 'productsOrInventory' },
   { id: 'orders', label: 'Orders', labelEs: 'Pedidos', icon: ShoppingBag, need: 'orders' },
+  { id: 'quotations', label: 'Quotations', labelEs: 'Presupuestos', icon: FileText, need: 'orders' },
   { id: 'customers', label: 'Customers', labelEs: 'Clientes', icon: Users, need: 'customers' },
   { id: 'deliveries', label: 'Deliveries', labelEs: 'Entregas', icon: Truck, need: 'deliveries' },
   { id: 'employees', label: 'Team', labelEs: 'Equipo', icon: UserCog, need: 'owner' },
@@ -1584,6 +1593,216 @@ function OrdersPanel({ lang, user, refreshStore }) {
   )
 }
 
+const QUOTE_STATUSES = ['new', 'draft', 'contacted', 'quoted', 'accepted', 'rejected', 'closed']
+
+const QUOTE_STATUS_LABELS = {
+  new: { es: 'Nuevo', en: 'New', cls: 'bg-amber-100 text-amber-900' },
+  draft: { es: 'Borrador', en: 'Draft', cls: 'bg-stone-100 text-stone-800' },
+  contacted: { es: 'Contactado', en: 'Contacted', cls: 'bg-sky-100 text-sky-900' },
+  quoted: { es: 'Presupuestado', en: 'Quoted', cls: 'bg-indigo-100 text-indigo-900' },
+  accepted: { es: 'Aceptado', en: 'Accepted', cls: 'bg-emerald-100 text-emerald-900' },
+  rejected: { es: 'Rechazado', en: 'Rejected', cls: 'bg-red-100 text-red-800' },
+  closed: { es: 'Cerrado', en: 'Closed', cls: 'bg-oak-100 text-oak-700' },
+}
+
+function QuotationsPanel({ lang, user }) {
+  const [quotes, setQuotes] = useState([])
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [notesDrafts, setNotesDrafts] = useState({})
+  const [loading, setLoading] = useState(true)
+  const [err, setErr] = useState('')
+  const [msg, setMsg] = useState('')
+
+  const actorEmail = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || null
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setErr('')
+    try {
+      setQuotes(await fetchQuotations())
+    } catch (e) {
+      setErr(formatSupabaseError(e, 'Database error', lang))
+    } finally {
+      setLoading(false)
+    }
+  }, [lang])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const filtered = useMemo(
+    () => (statusFilter === 'all' ? quotes : quotes.filter((q) => (q.status || 'new') === statusFilter)),
+    [quotes, statusFilter]
+  )
+
+  const saveQuote = async (q, patch) => {
+    setErr('')
+    setMsg('')
+    try {
+      await updateQuotation(q.id, patch)
+      await logActivity({
+        actorId: user?.id,
+        actorEmail,
+        action: 'quotation.updated',
+        entityType: 'quotation',
+        entityId: q.id,
+        meta: { status: patch.status || q.status },
+      })
+      setMsg(lang === 'es' ? 'Presupuesto actualizado' : 'Quotation updated')
+      await load()
+    } catch (e) {
+      setErr(formatSupabaseError(e, 'Database error', lang))
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div>
+          <h1 className="font-display text-2xl font-semibold">
+            {lang === 'es' ? 'Solicitudes de presupuesto' : 'Quotation requests'}
+          </h1>
+          <p className="text-xs text-oak-500 mt-0.5">
+            {lang === 'es'
+              ? 'Consultas de medidas especiales, tapizados y presupuestos enviadas desde las fichas de producto.'
+              : 'Custom size, upholstery and pricing quote requests submitted from product pages.'}
+          </p>
+        </div>
+        <button type="button" onClick={load} className="btn-secondary text-xs sm:text-sm">
+          <RefreshCw className="w-4 h-4" />
+          {lang === 'es' ? 'Actualizar' : 'Refresh'}
+        </button>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          onClick={() => setStatusFilter('all')}
+          className={`px-3 py-1.5 rounded-md text-xs font-medium border ${
+            statusFilter === 'all' ? 'bg-oak-800 text-white border-oak-800' : 'bg-white text-oak-700 border-oak-200'
+          }`}
+        >
+          {lang === 'es' ? 'Todos' : 'All'} ({quotes.length})
+        </button>
+        {QUOTE_STATUSES.map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => setStatusFilter(s)}
+            className={`px-3 py-1.5 rounded-md text-xs font-medium border ${
+              statusFilter === s ? 'bg-oak-800 text-white border-oak-800' : 'bg-white text-oak-700 border-oak-200'
+            }`}
+          >
+            {lang === 'es' ? QUOTE_STATUS_LABELS[s].es : QUOTE_STATUS_LABELS[s].en}
+          </button>
+        ))}
+      </div>
+
+      {msg && <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2">{msg}</p>}
+      {err && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2">{err}</p>}
+      {loading && <p className="text-sm text-oak-400">{lang === 'es' ? 'Cargando presupuestos…' : 'Loading quotations…'}</p>}
+
+      <div className="space-y-3">
+        {filtered.map((q) => {
+          const st = q.status || 'new'
+          const badge = QUOTE_STATUS_LABELS[st] || { es: st, en: st, cls: 'bg-oak-100 text-oak-700' }
+          const noteDraft = notesDrafts[q.id] !== undefined ? notesDrafts[q.id] : q.internal_notes || ''
+          const opts = [q.selected_color, q.selected_size].filter(Boolean).join(' · ')
+          return (
+            <div key={q.id} className="rounded-2xl border border-oak-100 bg-white p-4 shadow-card space-y-3">
+              <div className="flex flex-wrap justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-semibold text-sm text-oak-900">
+                      {q.quote_number || q.id.slice(0, 8).toUpperCase()}
+                    </p>
+                    <span className={`text-[11px] font-medium px-2.5 py-0.5 rounded-md ${badge.cls}`}>
+                      {lang === 'es' ? badge.es : badge.en}
+                    </span>
+                  </div>
+                  <p className="text-xs text-oak-700 font-medium mt-1">
+                    {q.product_name || (lang === 'es' ? 'Consulta general' : 'General enquiry')}
+                    {opts ? ` (${opts})` : ''}
+                    {q.quantity ? ` ×${q.quantity}` : ''}
+                  </p>
+                  <p className="text-xs text-oak-600 mt-0.5">
+                    {q.customer_name || '—'} · {q.customer_phone || '—'}
+                    {q.customer_email ? ` · ${q.customer_email}` : ''}
+                  </p>
+                  {q.notes && <p className="text-xs text-oak-500 italic mt-1">“{q.notes}”</p>}
+                </div>
+                <div className="text-right tabular-nums">
+                  {q.total_cents > 0 && (
+                    <p className="font-display text-lg font-semibold text-oak-900">
+                      {formatPrice(q.total_cents / 100)}
+                    </p>
+                  )}
+                  <p className="text-xs text-oak-400 mt-0.5">
+                    {new Date(q.created_at).toLocaleString()}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-12 gap-2.5 items-center pt-1">
+                <div className="sm:col-span-3">
+                  <select
+                    className="input py-1.5 text-sm"
+                    value={st}
+                    onChange={(e) => saveQuote(q, { status: e.target.value })}
+                  >
+                    {QUOTE_STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {lang === 'es' ? QUOTE_STATUS_LABELS[s].es : QUOTE_STATUS_LABELS[s].en}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-6 flex gap-2">
+                  <input
+                    className="input py-1.5 text-xs flex-1"
+                    value={noteDraft}
+                    onChange={(e) => setNotesDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                    placeholder={lang === 'es' ? 'Notas internas de seguimiento…' : 'Internal follow-up notes…'}
+                  />
+                  {noteDraft !== (q.internal_notes || '') && (
+                    <button
+                      type="button"
+                      onClick={() => saveQuote(q, { status: st, internal_notes: noteDraft })}
+                      className="btn-primary text-xs px-3 py-1.5 min-h-[38px]"
+                    >
+                      {lang === 'es' ? 'Guardar' : 'Save'}
+                    </button>
+                  )}
+                </div>
+                <div className="sm:col-span-3 flex sm:justify-end">
+                  {q.customer_phone && (
+                    <a
+                      className="inline-flex items-center gap-1.5 text-sm font-medium text-oak-700 hover:text-oak-900 underline"
+                      href={`https://wa.me/${String(q.customer_phone || '').replace(/\D/g, '')}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      WhatsApp
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
+          )
+        })}
+
+        {!loading && !filtered.length && (
+          <div className="rounded-2xl border border-oak-100 bg-white p-10 text-center text-sm text-oak-500">
+            {lang === 'es' ? 'Aún no hay solicitudes de presupuesto.' : 'No quotation requests yet.'}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function CustomersPanel({ lang }) {
   const [data, setData] = useState({ customersFromOrders: [], registeredProfiles: [] })
   const [loading, setLoading] = useState(true)
@@ -2153,25 +2372,27 @@ function SettingsPanel({ lang, user, refreshStore }) {
         setForm({
           business_name: 'Beds & Sofas Spain',
           whatsapp_number: '34693477440',
+          phone: LANDLINE_NUMBER,
           email: '',
-          address_line: 'C. Maestro Torralba, Local 3 & 9 · C.C. Zeniamar',
-          city: 'La Zenia, Alicante',
+          address_line: 'C. Maestro Torralba, Local 3 & 9 · Centro Comercial Zeniamar',
+          city: 'La Zenia, Orihuela Costa, Alicante',
           postal_code: '03189',
           default_locale: 'es',
           logo_url: '/logo-store.png',
           description_es: '',
           description_en: '',
-          opening_hours_es: '',
-          opening_hours_en: '',
+          opening_hours_es: 'Lun–Vie 09:00 – 18:00 · Sáb 10:00 – 14:00 · Dom Cerrado',
+          opening_hours_en: 'Mon–Fri 09:00 – 18:00 · Sat 10:00 – 14:00 · Sun Closed',
           instagram_url: '',
           facebook_url: '',
-          maps_url: '',
+          maps_url: VERIFIED_MAPS_URL,
+          directions_url: VERIFIED_DIRECTIONS_URL,
           reservation_minutes: 120,
           ...(d || {}),
         })
       )
-      .catch((e) => setErr(formatSupabaseError(e)))
-  }, [])
+      .catch((e) => setErr(formatSupabaseError(e, 'Database error', lang)))
+  }, [lang])
 
   const save = async (e) => {
     e.preventDefault()
@@ -2189,7 +2410,7 @@ function SettingsPanel({ lang, user, refreshStore }) {
       refreshStore?.()
       setMsg(lang === 'es' ? 'Ajustes guardados y aplicados a la tienda' : 'Settings saved and applied to store')
     } catch (ex) {
-      setErr(formatSupabaseError(ex))
+      setErr(formatSupabaseError(ex, 'Database error', lang))
     }
   }
 
@@ -2198,6 +2419,7 @@ function SettingsPanel({ lang, user, refreshStore }) {
   const fields = [
     { key: 'business_name', es: 'Nombre del negocio', en: 'Business name' },
     { key: 'whatsapp_number', es: 'Teléfono WhatsApp (con prefijo, ej. 34693477440)', en: 'WhatsApp number (with country code)' },
+    { key: 'phone', es: 'Teléfono fijo showroom (ej. +34 966 773 250)', en: 'Showroom landline (e.g. +34 966 773 250)' },
     { key: 'email', es: 'Email de contacto', en: 'Contact email' },
     { key: 'address_line', es: 'Dirección del showroom', en: 'Showroom street address' },
     { key: 'city', es: 'Ciudad / Provincia', en: 'City / Province' },
@@ -2205,6 +2427,7 @@ function SettingsPanel({ lang, user, refreshStore }) {
     { key: 'opening_hours_es', es: 'Horario (Español)', en: 'Opening hours (Spanish)' },
     { key: 'opening_hours_en', es: 'Horario (Inglés)', en: 'Opening hours (English)' },
     { key: 'maps_url', es: 'Enlace de Google Maps (https://…)', en: 'Google Maps URL (https://…)' },
+    { key: 'directions_url', es: 'Enlace Cómo llegar (https://…)', en: 'Google Directions URL (https://…)' },
     { key: 'instagram_url', es: 'Enlace de Instagram (https://…)', en: 'Instagram URL (https://…)' },
     { key: 'facebook_url', es: 'Enlace de Facebook (https://…)', en: 'Facebook URL (https://…)' },
   ]
@@ -2407,38 +2630,53 @@ function AdminApp() {
   const [loadingProfile, setLoadingProfile] = useState(true)
   const [profileErr, setProfileErr] = useState('')
 
-  const loadAccess = useCallback(async () => {
-    if (!user?.id) return
-    setLoadingProfile(true)
+  const userRef = useRef(user)
+  const getTokenRef = useRef(getToken)
+  const profileRef = useRef(profile)
+  const langRef = useRef(lang)
+
+  userRef.current = user
+  getTokenRef.current = getToken
+  profileRef.current = profile
+  langRef.current = lang
+
+  const userId = user?.id || null
+
+  const loadAccess = useCallback(async ({ silent = false } = {}) => {
+    const currentUser = userRef.current
+    if (!currentUser?.id) return
+    if (!silent && !profileRef.current) {
+      setLoadingProfile(true)
+    }
     setProfileErr('')
     try {
-      await setSupabaseClerkToken(getToken)
-      let p = await getProfile(user.id)
+      await setSupabaseClerkToken(() => getTokenRef.current?.())
+      let p = await getProfile(currentUser.id)
       if (!p) {
-        p = await ensureCustomerProfile(user)
+        p = await ensureCustomerProfile(currentUser)
       }
       setProfile(p)
       if (p?.role === 'staff') {
-        setPerms(await getStaffPermissions(user.id))
+        setPerms(await getStaffPermissions(currentUser.id))
       } else {
         setPerms(null)
       }
     } catch (e) {
-      setProfileErr(formatSupabaseError(e))
+      setProfileErr(formatSupabaseError(e, 'Database error', langRef.current))
     } finally {
       setLoadingProfile(false)
     }
-  }, [user, getToken])
+  }, [])
 
   useEffect(() => {
-    if (!userLoaded || !user?.id) return
-    loadAccess()
+    if (!userLoaded || !userId) return
+    loadAccess({ silent: Boolean(profileRef.current) })
     return () => {
       clearSupabaseClerkToken()
     }
-  }, [userLoaded, user?.id, loadAccess])
+  }, [userLoaded, userId, loadAccess])
 
-  if (profileErr) {
+  if (profileErr && !profile) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6 bg-[#F4F1EC]">
         <div className="rounded-2xl bg-white border border-red-200 p-6 max-w-md w-full space-y-3 shadow-card">
@@ -2447,7 +2685,7 @@ function AdminApp() {
           </h1>
           <p className="text-sm text-oak-700">{profileErr}</p>
           <div className="flex gap-2">
-            <button type="button" onClick={loadAccess} className="btn-primary text-sm">
+            <button type="button" onClick={() => loadAccess({ silent: false })} className="btn-primary text-sm">
               {lang === 'es' ? 'Reintentar' : 'Retry'}
             </button>
             <SignOutButton>
@@ -2461,7 +2699,15 @@ function AdminApp() {
     )
   }
 
-  if (loadingProfile || !profile) {
+  if (loadingProfile && !profile) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-oak-600 bg-[#F4F1EC]">
+        {lang === 'es' ? 'Verificando acceso…' : 'Checking access…'}
+      </div>
+    )
+  }
+
+  if (!profile) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm text-oak-600 bg-[#F4F1EC]">
         {lang === 'es' ? 'Verificando acceso…' : 'Checking access…'}
@@ -2490,6 +2736,9 @@ function AdminApp() {
       {tab === 'orders' && canAccess('orders', { isOwner, perms }) && (
         <OrdersPanel lang={lang} user={user} refreshStore={refreshProducts} />
       )}
+      {tab === 'quotations' && canAccess('orders', { isOwner, perms }) && (
+        <QuotationsPanel lang={lang} user={user} />
+      )}
       {tab === 'customers' && canAccess('customers', { isOwner, perms }) && (
         <CustomersPanel lang={lang} />
       )}
@@ -2497,7 +2746,7 @@ function AdminApp() {
         <DeliveriesPanel lang={lang} user={user} />
       )}
       {tab === 'employees' && isOwner && (
-        <EmployeesPanel lang={lang} user={user} reloadAccess={loadAccess} />
+        <EmployeesPanel lang={lang} user={user} reloadAccess={() => loadAccess({ silent: true })} />
       )}
       {tab === 'settings' && canAccess('website', { isOwner, perms }) && (
         <SettingsPanel lang={lang} user={user} refreshStore={refreshProducts} />

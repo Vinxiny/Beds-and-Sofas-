@@ -1,0 +1,2143 @@
+BEDS & SOFAS
+
+FINAL MASTER PRODUCTION AUDIT, UPGRADE, REPAIR AND COMPLETION
+
+PROJECT OBJECTIVE
+
+We are bringing the existing Beds & Sofas furniture e-commerce platform to a professional, commercially valuable, secure, reliable and production-ready standard.
+
+This is the final comprehensive engineering, functionality, security, performance, usability, conversion, business-feature and deployment review.
+
+I do NOT want another superficial audit, a generic list of recommendations, or a completely new application.
+
+I want you to inspect the entire existing project, understand its architecture, identify actual problems, implement the necessary improvements and verify the resulting application.
+
+The platform is intended for a real Spanish furniture retailer.
+
+The existing application already has an architecture, database, authentication system, storefront, administrative functionality and PWA implementation.
+
+Preserve and improve the existing project. Do not rebuild it from scratch.
+
+---
+
+PART 1 — REFERENCE BUSINESS AND WEBSITE
+
+Use the following as the actual business reference:
+
+Business name: Beds & Sofas
+
+Official website:
+https://bedsandsofas.es/
+
+Google Maps business location:
+https://maps.app.goo.gl/p3MQthJxxh91QdzA8
+
+These references are important.
+
+Before implementing business-specific features:
+
+1. Inspect the official website.
+2. Understand its current navigation and customer journey.
+3. Review its existing product categories.
+4. Review its actual product descriptions and specifications.
+5. Review its current product variants.
+6. Examine its showroom information.
+7. Identify its existing contact methods.
+8. Review its delivery, assembly and other published customer information.
+9. Examine the visual identity and general presentation.
+10. Identify opportunities to improve its existing customer experience.
+
+Do not blindly copy the existing website.
+
+The objective is to build a better, more useful digital showroom and sales-management platform while retaining the business's identity and actual commercial information.
+
+Important business information rules
+
+Use the supplied Google Maps link as the reference location.
+
+Verify that it resolves to the correct business listing before treating it as confirmed.
+
+Do not invent:
+
+- Street addresses.
+- Google Maps coordinates.
+- Business telephone numbers.
+- WhatsApp numbers.
+- Email addresses.
+- Opening hours.
+- Delivery coverage.
+- Prices.
+- Discounts.
+- Product specifications.
+- Customer reviews.
+- Legal information.
+
+If information cannot be verified, identify it as requiring confirmation from the business owner.
+
+Do not replace the supplied Google Maps business link with the website's URL.
+
+---
+
+PART 2 — EXISTING TECHNOLOGY
+
+The existing application uses:
+
+- React.
+- Vite.
+- Tailwind CSS.
+- React Router.
+- Clerk authentication.
+- Supabase database.
+- Supabase Storage.
+- Supabase Row Level Security.
+- Vercel deployment.
+- Progressive Web App functionality.
+- WhatsApp checkout.
+
+Do not replace these technologies without a compelling technical reason and my approval.
+
+Do not rebuild from scratch.
+
+Do not delete existing functionality while improving other areas.
+
+Do not invent credentials, business information, database records, successful tests or deployment details.
+
+Do not execute destructive SQL.
+
+Do not call a feature complete simply because it compiles.
+
+---
+
+PRIORITY 1 — FIX THE STALE WEBSITE AND PWA UPDATE PROBLEM
+
+Observed problem
+
+When the website is opened in a new browser, the latest upgrade appears.
+
+However, my normal Chrome browser continues showing the previous version, even after refreshing repeatedly.
+
+The latest version sometimes only appears after clearing Chrome's data.
+
+This suggests a browser-side persistence or caching problem, but you must establish the exact cause.
+
+Investigate the complete update chain
+
+Inspect:
+
+1. GitHub repository.
+2. Production branch.
+3. Latest commit.
+4. Vercel Git integration.
+5. Current production deployment.
+6. Actual production domain.
+7. Build output.
+8. HTML cache headers.
+9. JavaScript and CSS asset hashes.
+10. Service worker.
+11. Workbox configuration, if present.
+12. Precache manifest.
+13. Cache Storage.
+14. Existing PWA installations.
+15. Service worker registration and scope.
+
+Determine whether the latest GitHub commit actually matches the current Vercel production deployment.
+
+Do not confuse preview deployments with production deployments.
+
+Do not assume a successful GitHub push means the production deployment has updated.
+
+Fix the caching architecture
+
+Implement a suitable strategy:
+
+- HTML/app shell must revalidate against the network.
+- Content-hashed assets can use long-lived immutable caching.
+- Service worker scripts must update correctly.
+- New service workers must be detected.
+- Waiting service workers must be handled.
+- Old caches must be cleaned up safely.
+- The app must not remain permanently stuck on an outdated version.
+- Avoid incompatible mixtures of old HTML and new assets.
+- Avoid caching authenticated responses as public content.
+- Never cache sensitive customer or admin data unnecessarily.
+
+Add a proper update notification.
+
+Example:
+
+"New version available. Update now."
+
+When users accept:
+
+- Activate the new version safely.
+- Refresh the application.
+- Preserve authentication where possible.
+- Avoid losing unsaved admin work.
+- Avoid interrupting an ongoing checkout.
+
+Do not create an infinite reload loop.
+
+Do not indiscriminately erase local storage, customer cart data or authentication sessions.
+
+Required PWA update tests
+
+Test:
+
+1. Existing Chrome browser with old cached data.
+2. New Chrome session.
+3. Existing installed Android PWA.
+4. Fresh PWA installation.
+5. Application after a new deployment.
+6. Application after repeated visits.
+7. Application after being offline and returning online.
+
+The goal is simple:
+
+When a new production version is released, existing customers must receive it reliably without manually clearing Chrome data.
+
+---
+
+PRIORITY 2 — WHATSAPP CHECKOUT MUST BE FAST
+
+This is the most important customer-facing conversion feature.
+
+A customer should be able to move from shopping to WhatsApp with minimal friction.
+
+Do not sacrifice price integrity or security, but do not make the checkout unnecessarily complicated.
+
+Customer checkout journey
+
+The expected journey:
+
+1. Customer opens the storefront.
+2. Customer selects a product.
+3. Customer selects available variants.
+4. Customer adds it to the cart.
+5. Customer reviews the cart.
+6. Customer taps "Checkout with WhatsApp".
+7. The system prepares a verified order summary.
+8. WhatsApp opens with the message already populated.
+9. Customer sends the message.
+
+This should be an extremely simple experience.
+
+Checkout performance
+
+Investigate why checkout might be slow.
+
+Measure:
+
+- Time from tapping checkout to visible response.
+- Database request duration.
+- Price verification duration.
+- Stock verification duration.
+- RPC execution time.
+- WhatsApp redirect time.
+- Errors caused by blocked pop-ups.
+- Network retries.
+- Duplicate checkout attempts.
+
+Do not introduce unnecessary database queries.
+
+Avoid fetching the entire catalogue during checkout.
+
+Only retrieve the information required for the current cart.
+
+Do not perform repeated sequential requests where one efficient database operation would work.
+
+Use appropriate indexing and efficient queries.
+
+Avoid unnecessary third-party dependencies.
+
+Do not block the user with a long animation or meaningless loading screen.
+
+Provide immediate visual feedback.
+
+Disable duplicate submissions while an order is being prepared.
+
+WhatsApp checkout button
+
+ENGLISH:
+
+"Checkout with WhatsApp"
+
+SPANISH:
+
+"Finalizar pedido por WhatsApp"
+
+It should be easy to find on mobile.
+
+Use an appropriate WhatsApp icon.
+
+Make the button prominent without overwhelming the interface.
+
+WhatsApp message
+
+Generate a clean, professional message in the customer's selected language.
+
+Include:
+
+- Business name.
+- Order reference.
+- Customer name where supplied.
+- Product names.
+- Product variants.
+- Quantity.
+- Unit prices.
+- Subtotals.
+- Total.
+- Delivery information where applicable.
+
+Use proper currency formatting for the Spanish business.
+
+The message must be readable and correctly encoded.
+
+Handle spaces, accents, ñ, punctuation and special characters.
+
+Ensure the WhatsApp URL is encoded correctly.
+
+Use the configured business WhatsApp number from the database, not an arbitrary hardcoded number.
+
+WhatsApp opening reliability
+
+Test:
+
+- Android Chrome.
+- Installed PWA.
+- iPhone browser.
+- Desktop browser.
+- WhatsApp installed.
+- WhatsApp Web.
+- WhatsApp unavailable.
+
+If a redirect is blocked, show a clickable fallback.
+
+Do not falsely tell the customer that an order was sent if WhatsApp did not open or the customer did not send the message.
+
+Price and stock integrity
+
+This is non-negotiable.
+
+Supabase must remain the source of truth.
+
+Never trust:
+
+- Browser-submitted prices.
+- Browser-submitted totals.
+- Browser-submitted stock availability.
+
+Revalidate all cart items before generating the final order summary.
+
+If a price has changed:
+
+- Show the updated price.
+- Explain the change.
+- Require confirmation.
+
+If an item is unavailable:
+
+- Explain which item is unavailable.
+- Prevent an incorrect order from being submitted.
+
+Order lifecycle
+
+Inspect the existing "create_whatsapp_order" RPC.
+
+Establish exactly what happens to stock when a WhatsApp order is created.
+
+Implement a sensible order lifecycle, such as:
+
+- Draft.
+- Pending confirmation.
+- Confirmed.
+- Processing.
+- Ready for delivery.
+- Dispatched.
+- Completed.
+- Cancelled.
+
+Use only statuses appropriate to the actual business process.
+
+Do not permanently deduct stock for an abandoned WhatsApp conversation.
+
+If stock reservations are implemented, define:
+
+- Reservation duration.
+- Expiration behaviour.
+- Release behaviour.
+- Confirmation behaviour.
+- Duplicate order protection.
+
+The customer must not be charged or told that an order is confirmed simply because a WhatsApp message was prepared.
+
+---
+
+PRIORITY 3 — CLERK LOGIN AND OWNER ACCESS
+
+The admin login must be reliable on mobile and desktop.
+
+Previously observed issues include:
+
+- Keyboard disappearing during input.
+- OTP screen returning to the login screen.
+- Unstable verification.
+- Possible loss of authentication state.
+
+Inspect the entire Clerk implementation.
+
+Check:
+
+- Provider placement.
+- Component remounts.
+- Form submission behaviour.
+- React state handling.
+- Sign-in attempt persistence.
+- Email-code verification.
+- OTP state.
+- Clerk SDK version.
+- Session creation.
+- Redirect behaviour.
+- JWT integration.
+- Supabase authentication.
+- Token refresh.
+- Error handling.
+
+Ensure that input components do not lose focus during typing.
+
+Ensure that OTP verification does not reset unexpectedly.
+
+Do not use arbitrary timeouts to hide the issue.
+
+Use the API supported by the installed Clerk SDK version.
+
+Owner setup
+
+I must be able to log in and test as the initial owner before removing my Gmail.
+
+The correct workflow:
+
+1. Initial account signs in.
+2. Initial account receives owner privileges through a trusted administrative process.
+3. Initial owner accesses all controls.
+4. Initial owner tests the system.
+5. Business owner signs in with their own account.
+6. Business owner receives owner privileges.
+7. Both accounts are verified.
+8. Only after successful transfer may the original account be removed if required.
+
+Never allow public self-promotion to owner.
+
+Never remove the last active owner.
+
+Never automatically delete the original owner's account.
+
+Do not invent Clerk IDs or email addresses.
+
+---
+
+PRIORITY 4 — STAFF MANAGEMENT AND PERMISSIONS
+
+The owner must be able to manage staff access.
+
+Staff must have their own accounts.
+
+Provide configurable permissions for:
+
+Products
+
+- View.
+- Add.
+- Edit.
+- Delete.
+
+Inventory
+
+- View stock.
+- Update stock.
+
+Orders
+
+- View.
+- Update.
+- Manage fulfilment.
+
+Customers
+
+- View.
+- Manage.
+
+Deliveries
+
+- View.
+- Update.
+
+Website
+
+- Manage approved website content and settings.
+
+The owner must be able to grant and revoke staff permissions.
+
+Enforce permissions at the database level.
+
+Do not rely exclusively on hiding buttons.
+
+A staff member must never be able to change their own role or become an owner.
+
+Test unauthorized database operations.
+
+---
+
+PRIORITY 5 — CUSTOMER STOREFRONT
+
+Review the complete storefront.
+
+It must feel like a real Spanish furniture retailer.
+
+Design direction
+
+Use a premium furniture and interior-design visual identity.
+
+The design should feel:
+
+- Elegant.
+- Mature.
+- Modern.
+- Trustworthy.
+- Clean.
+- Commercially credible.
+
+Avoid generic AI-generated layouts.
+
+Avoid excessive gradients.
+
+Avoid random colours.
+
+Avoid oversized empty spaces.
+
+Use consistent spacing, typography, cards, buttons and image proportions.
+
+Homepage
+
+Include:
+
+- Clear business identity.
+- Premium hero section.
+- Strong shopping call to action.
+- Featured products.
+- Categories.
+- Relevant promotional sections.
+- Business introduction.
+- Contact information.
+- Footer with legal and useful links.
+
+Do not create meaningless filler sections.
+
+Catalogue
+
+Customers must be able to:
+
+- Browse categories.
+- Search products.
+- Filter products.
+- Sort products where appropriate.
+- Open product details.
+- See prices.
+- See availability.
+- Select variants.
+- Add to cart.
+
+Search and filters must work with real Supabase data.
+
+Product details
+
+Display:
+
+- Product name.
+- Product images.
+- Price.
+- Previous price if applicable.
+- Description.
+- Category.
+- SKU where useful.
+- Available sizes.
+- Colours.
+- Materials.
+- Dimensions.
+- Stock availability.
+- Quantity selector.
+- Add-to-cart action.
+
+Do not show invented stock or availability.
+
+Use attractive fallback images for missing photographs.
+
+Clearly distinguish placeholders from real product photographs.
+
+---
+
+PRIORITY 6 — CART
+
+The cart must be a finished shopping experience.
+
+Navigation labels must be explicit:
+
+ENGLISH: CART
+
+SPANISH: CARRITO
+
+Do not use an unexplained shopping-bag icon as the only label.
+
+Include:
+
+- Cart item count.
+- Product thumbnail.
+- Product name.
+- Selected variant.
+- Quantity.
+- Unit price.
+- Subtotal.
+- Total.
+- Remove item.
+- Continue shopping.
+- WhatsApp checkout.
+
+Handle:
+
+- Empty cart.
+- Missing product images.
+- Deleted products.
+- Changed prices.
+- Changed stock.
+- Duplicate products.
+- Multiple variants of the same product.
+
+Cart identity must distinguish product variants correctly.
+
+Do not merge two different sizes or variants into one cart line.
+
+Persist cart contents appropriately across navigation and refreshes.
+
+Do not lose cart contents during an ordinary application update.
+
+---
+
+PRIORITY 7 — ENGLISH AND SPANISH
+
+Spanish is the default language.
+
+The language selector must be obvious.
+
+Use a clearly labelled selector:
+
+ENGLISH | ESPAÑOL
+
+Do not rely solely on a globe icon.
+
+Requirements:
+
+- Switching works immediately.
+- Selected language persists.
+- Language survives page navigation.
+- Language survives refresh.
+- Language survives reopening the PWA.
+- All customer-facing text is translated.
+- Cart and checkout translations are complete.
+- Form validation messages are translated.
+- Notifications are translated.
+- Empty states are translated.
+- Installation instructions are translated.
+- No random untranslated English labels remain in Spanish mode.
+
+Check accents and Spanish punctuation.
+
+The design must not break when translated text is longer.
+
+---
+
+PRIORITY 8 — TYPOGRAPHY AND VISUAL POLISH
+
+Review all typography.
+
+Use a consistent, premium font system.
+
+Possible combinations include:
+
+- DM Sans.
+- Inter.
+- Manrope.
+- Lato.
+- A suitable elegant serif for selected headings.
+
+Do not mix fonts randomly.
+
+Establish:
+
+- Heading hierarchy.
+- Body typography.
+- Navigation typography.
+- Button typography.
+- Price typography.
+- Form typography.
+
+Ensure readability on mobile.
+
+Provide sensible fallback fonts.
+
+Check Spanish characters.
+
+---
+
+PRIORITY 9 — PWA AND INSTALLATION
+
+The PWA must remain an essential feature.
+
+Do not remove it.
+
+Support installation where browsers and operating systems allow it.
+
+Requirements:
+
+- Valid manifest.
+- Correct application name.
+- Suitable application icons.
+- Standalone display mode.
+- Theme colours.
+- Service worker.
+- Offline fallback.
+- Sensible caching.
+- Update notification.
+- Update activation.
+- Old cache cleanup.
+- Install-state detection.
+
+Android
+
+Use native installation prompts where supported.
+
+If the browser does not support the prompt, provide clear instructions.
+
+iPhone
+
+Provide simple Add to Home Screen instructions.
+
+Do not promise a native one-tap installation prompt where iOS does not support it.
+
+Desktop
+
+Support installation where available.
+
+The customer must not need an APK.
+
+The PWA must not display fake installation success messages.
+
+Test actual installation and update behaviour.
+
+---
+
+PRIORITY 10 — PRODUCT IMAGES AND STORAGE
+
+Inspect Supabase Storage.
+
+Verify:
+
+- Public image reading works as intended.
+- Authorized uploads work.
+- Unauthorized uploads are rejected.
+- Image deletion is restricted.
+- Image ordering is maintained.
+- Multiple image uploads work.
+- Failed uploads produce understandable errors.
+- Image URLs remain valid.
+- Product deletion does not leave unmanaged files indefinitely.
+
+Support common image formats.
+
+Apply sensible file size limits.
+
+Avoid unnecessarily large images.
+
+Optimize product images for mobile loading.
+
+Do not expose private credentials.
+
+---
+
+PRIORITY 11 — ADMIN DASHBOARD
+
+The admin dashboard must be professional and practical.
+
+Provide clear navigation for:
+
+- Overview.
+- Products.
+- Categories.
+- Inventory.
+- Orders.
+- Customers.
+- Deliveries.
+- Staff.
+- Website settings.
+- Business settings.
+
+Avoid unnecessary dashboard complexity.
+
+Overview
+
+Display useful information based on real data:
+
+- Total products.
+- Published products.
+- Low-stock products.
+- Pending orders.
+- Confirmed orders.
+- Recent activity.
+
+Do not display invented statistics.
+
+Products
+
+Allow authorized staff and owners to:
+
+- Add.
+- Edit.
+- Archive or delete.
+- Upload images.
+- Manage variants.
+- Manage pricing.
+- Manage categories.
+
+Inventory
+
+Support accurate stock updates.
+
+Prevent negative stock unless an explicitly approved business rule allows it.
+
+Record meaningful inventory changes.
+
+Orders
+
+Allow authorized staff to:
+
+- View order details.
+- Change permitted statuses.
+- Review customer information.
+- Review items and totals.
+- Manage fulfilment.
+- Cancel orders according to business rules.
+
+Customers
+
+Show only information required for business operations.
+
+Protect customer data through appropriate permissions.
+
+Deliveries
+
+Provide:
+
+- Delivery status.
+- Customer address where provided.
+- Order reference.
+- Relevant notes.
+
+Settings
+
+Allow the owner to update:
+
+- Business name.
+- Logo.
+- WhatsApp number.
+- Contact email.
+- Showroom address.
+- Description.
+- Social links.
+- Store preferences.
+
+Do not hardcode business details that should be configurable.
+
+---
+
+PRIORITY 12 — DATABASE AND SUPABASE SECURITY
+
+Inspect the actual live schema and current SQL files.
+
+Do not assume that previous migrations are correct.
+
+Inspect:
+
+- Tables.
+- Columns.
+- Relationships.
+- Foreign keys.
+- Indexes.
+- Constraints.
+- RLS.
+- Storage policies.
+- RPC functions.
+- Grants.
+- Realtime configuration.
+
+Check:
+
+- Owner privilege escalation.
+- Staff privilege escalation.
+- Anonymous access.
+- Product update permissions.
+- Customer information exposure.
+- Order insertion.
+- Order modification.
+- Inventory modification.
+- Storage uploads.
+- Storage deletion.
+- RPC execution permissions.
+
+Do not expose:
+
+- Clerk secret key.
+- Supabase service-role key.
+- Other private credentials.
+
+Do not run FULL_SETUP.sql or RUN_ME.sql over the live database without reviewing their consequences.
+
+Do not repeat Query 1 unnecessarily.
+
+Inspect whether Query 2 owner assignment is still necessary.
+
+Inspect whether Query 3 verification is still necessary.
+
+For each query, label:
+
+REQUIRED.
+OPTIONAL.
+ALREADY COMPLETED.
+NOT SAFE TO RUN.
+
+If a new migration is required:
+
+- Explain why.
+- Explain its effect.
+- Provide the complete SQL.
+- Avoid destructive operations.
+- Identify rollback considerations.
+
+Do not ask me to run unnecessary queries.
+
+---
+
+PRIORITY 13 — BUSINESS INFORMATION AND TRUST
+
+A real retailer needs trustworthy business information.
+
+Ensure:
+
+- Correct business name.
+- Correct WhatsApp number.
+- Correct contact email.
+- Correct showroom address.
+- Accurate opening hours if supplied.
+- Clear delivery information.
+- Clear returns information.
+- Privacy policy.
+- Terms and conditions.
+- Cookie information where legally applicable.
+
+Do not invent a legal address, company registration number or policy commitment.
+
+For Spanish customers, check that customer-facing legal and commercial information is appropriate for the business's actual circumstances.
+
+Flag any information that the business owner must supply or approve.
+
+---
+
+PRIORITY 14 — PERFORMANCE AND ACCESSIBILITY
+
+Test the website on:
+
+- Small Android phones.
+- Large Android phones.
+- iPhones.
+- Tablets.
+- Desktop screens.
+
+Check:
+
+- Layout overflow.
+- Touch targets.
+- Button responsiveness.
+- Image loading.
+- Font loading.
+- Keyboard behaviour.
+- Form usability.
+- Navigation.
+- Contrast.
+- Accessible labels.
+- Loading states.
+- Error states.
+
+Reduce unnecessary JavaScript.
+
+Avoid excessive libraries.
+
+Use lazy loading where appropriate.
+
+Avoid loading large images unnecessarily.
+
+Ensure the first meaningful storefront content appears quickly on mobile connections.
+
+Do not introduce performance improvements that break functionality.
+
+---
+
+PRIORITY 15 — ERROR HANDLING AND RECOVERY
+
+Inspect the entire application for:
+
+- Unhandled promise rejections.
+- React errors.
+- Failed network requests.
+- Invalid data.
+- Missing environment variables.
+- Broken image paths.
+- Invalid redirects.
+- Database errors.
+- Authentication errors.
+- Checkout failures.
+- Duplicate order submissions.
+- Storage failures.
+- Invalid form submissions.
+- PWA update failures.
+- Permission errors.
+
+Implement appropriate error handling.
+
+Every important user action must provide feedback.
+
+Examples:
+
+- Product saved successfully.
+- Product could not be saved.
+- Image upload failed.
+- Stock updated.
+- Login verification failed.
+- Session expired.
+- Checkout could not be prepared.
+- WhatsApp could not be opened.
+- Your cart contains an unavailable product.
+
+Use clear English and Spanish messages.
+
+Do not expose internal stack traces, database credentials, SQL details or sensitive information to customers.
+
+Do not silently swallow errors.
+
+Provide retry options where safe.
+
+Preserve user input when an operation fails.
+
+Avoid duplicate writes when a user retries.
+
+---
+
+PRIORITY 16 — ADVANCED FURNITURE PRODUCT EXPERIENCE
+
+The reference business already offers furniture products with meaningful differences in sizes, fabrics, materials, configurations and other specifications.
+
+Improve product discovery and decision-making.
+
+Product galleries
+
+Create an attractive product gallery with:
+
+- Multiple product photographs.
+- Large primary image.
+- Thumbnail navigation.
+- Mobile-friendly image viewing.
+- Appropriate image zoom where practical.
+- Consistent image proportions.
+- Clear image loading and fallback behaviour.
+
+Do not fabricate product photographs.
+
+Do not use unrelated stock photographs as if they represent actual products.
+
+Product variants
+
+Support the actual variant structure required by the existing products.
+
+Depending on the product, this may include:
+
+- Size.
+- Colour.
+- Fabric.
+- Material.
+- Configuration.
+- Number of seats.
+- Mattress dimensions.
+- Other genuine product options.
+
+Do not force every product into the same variant structure.
+
+Display only options applicable to the particular product.
+
+Product specifications
+
+Make specifications easy to scan.
+
+Use clear sections or specification tables for:
+
+- Dimensions.
+- Materials.
+- Construction.
+- Features.
+- Available configurations.
+- Care instructions, where supplied.
+
+Do not invent technical specifications.
+
+Related products
+
+Where appropriate, show related products.
+
+Examples:
+
+- Sofas with matching furniture.
+- Beds with suitable mattresses.
+- Mattresses with compatible bed bases.
+- Headboards with matching beds.
+
+Recommendations must be based on actual catalogue data and sensible relationships.
+
+Do not randomly display unrelated products.
+
+Featured products
+
+Allow authorised administrators to select featured products.
+
+Do not rely on hardcoded product IDs.
+
+---
+
+PRIORITY 17 — FURNITURE QUOTATION SYSTEM
+
+Build a proper quotation-request experience that complements WhatsApp checkout.
+
+Furniture purchases frequently require additional conversations about sizes, colours, fabrics, delivery and other requirements.
+
+Customers should be able to request a quotation without completing a conventional online payment.
+
+Customer journey
+
+1. Customer opens a product.
+2. Customer chooses available options.
+3. Customer selects quantity.
+4. Customer adds relevant requirements.
+5. Customer taps "Request a Quote".
+6. The system prepares a structured enquiry.
+7. Customer can send the enquiry through WhatsApp.
+
+Quotation information
+
+Where applicable, include:
+
+- Product.
+- Selected variant.
+- Size.
+- Colour.
+- Fabric.
+- Quantity.
+- Customer name.
+- Contact details supplied by the customer.
+- Additional notes.
+- Order or quotation reference.
+
+Use the customer's selected language.
+
+Administrative functionality
+
+If quotations are supported by the existing database, improve the existing functionality.
+
+Otherwise, inspect the schema and propose the smallest safe implementation.
+
+Administrators should be able to:
+
+- View quotation requests.
+- Review requested products.
+- Update quotation status.
+- Add internal notes.
+- Identify the customer.
+- Follow up through available contact methods.
+
+Suggested statuses:
+
+- New.
+- Contacted.
+- Quoted.
+- Accepted.
+- Rejected.
+- Closed.
+
+Do not create duplicate quotation records every time the customer opens WhatsApp.
+
+Clearly distinguish an enquiry from a confirmed order.
+
+---
+
+PRIORITY 18 — PRODUCT COMPARISON
+
+Introduce a simple furniture comparison feature if it can be implemented without destabilising the existing application.
+
+Customers should be able to compare a small number of products.
+
+For example, compare two or three sofas based on available information:
+
+- Price.
+- Dimensions.
+- Materials.
+- Available configurations.
+- Main features.
+- Availability.
+
+Do not compare fields that are missing or irrelevant.
+
+Make the comparison responsive on mobile.
+
+Provide a clear way to remove products from comparison.
+
+Allow the customer to continue to the product page or request a quotation.
+
+Do not create false comparisons using invented product specifications.
+
+---
+
+PRIORITY 19 — SHOWROOM AND GOOGLE MAPS INTEGRATION
+
+This is a major part of the business's commercial value.
+
+Beds & Sofas is not simply an online catalogue. Its physical showroom is also an important customer destination.
+
+Use the supplied Google Maps link:
+
+https://maps.app.goo.gl/p3MQthJxxh91QdzA8
+
+Use the official website as a second reference:
+
+https://bedsandsofas.es/
+
+Verify the actual listing
+
+Resolve the supplied Maps link and inspect the destination.
+
+Check that it corresponds to the correct Beds & Sofas business.
+
+Compare the listing with the business information published on its official website.
+
+If the link cannot be resolved or verified, do not invent a replacement.
+
+Flag the issue for confirmation.
+
+Contact and showroom page
+
+Create a polished showroom/contact experience containing:
+
+- Business name.
+- Actual showroom address.
+- View on Google Maps.
+- Get Directions.
+- Opening hours.
+- Telephone.
+- WhatsApp.
+- Email.
+- Available social media links.
+- Real showroom photographs, if available.
+- A clear invitation to visit the showroom.
+
+Google Maps actions
+
+Provide two separate actions:
+
+VIEW ON GOOGLE MAPS
+
+Opens the verified business listing.
+
+GET DIRECTIONS
+
+Opens navigation or directions to the verified business location.
+
+Ensure these work on Android, iPhone and desktop.
+
+Use appropriate external-link behaviour.
+
+Map embedding
+
+Where appropriate, provide an embedded Google Map on the Contact or Showroom page.
+
+Do not unnecessarily load a heavy map on the homepage.
+
+Use a lightweight map preview or placeholder with a clear action where this improves performance.
+
+Admin configuration
+
+The owner should be able to update:
+
+- Google Maps listing URL.
+- Directions URL.
+- Showroom address.
+- Telephone.
+- WhatsApp.
+- Email.
+- Opening hours.
+- Social media links.
+
+Do not hardcode these details in multiple components.
+
+Use a central business-settings source.
+
+Trust and customer convenience
+
+Make it easy for someone browsing furniture to move from online discovery to a physical showroom visit.
+
+Add a visible "Visit Our Showroom" action in suitable locations.
+
+Do not invent store hours, customer ratings or reviews.
+
+---
+
+PRIORITY 20 — DELIVERY, ASSEMBLY AND CUSTOMER INFORMATION
+
+Furniture customers need to understand how delivery and assembly work before contacting the business.
+
+Create a clear delivery information experience.
+
+Where the business has verified information, display:
+
+- Delivery coverage.
+- Delivery charges.
+- Free-delivery conditions.
+- Assembly availability.
+- Collection options.
+- Estimated delivery information.
+- Special delivery arrangements.
+
+Do not invent delivery promises.
+
+The existing official website may contain relevant information.
+
+Use it as a reference, but confirm that the information is still current.
+
+If delivery terms differ by product, location or order value, represent those differences accurately.
+
+Product-level delivery information
+
+Where supported by actual business rules, allow product pages to show relevant delivery or assembly information.
+
+Delivery enquiry
+
+Allow customers to enquire about delivery to their location.
+
+Do not promise a delivery date or price unless it can be calculated from verified business rules.
+
+Administrative functionality
+
+Allow authorised staff to manage delivery information and fulfilment status.
+
+---
+
+PRIORITY 21 — CUSTOMER REVIEWS AND SOCIAL PROOF
+
+Trust is important for furniture purchases.
+
+Create a professional customer-experience or review section.
+
+Support genuine customer reviews and photographs where the business has permission to publish them.
+
+Possible information:
+
+- Customer feedback.
+- Product purchased.
+- Customer photograph, where authorised.
+- Review date.
+- Rating, if genuinely supplied.
+
+Never fabricate:
+
+- Customer identities.
+- Testimonials.
+- Ratings.
+- Review counts.
+- Photographs.
+- Google review claims.
+
+If Google Reviews are linked, use the actual business listing.
+
+Provide a button such as:
+
+"Read Our Google Reviews"
+
+Do not display a fake Google rating.
+
+Administration
+
+Allow authorised administrators to:
+
+- Add approved testimonials.
+- Edit published testimonials.
+- Remove inappropriate or outdated testimonials.
+- Manage review photographs.
+
+Do not automatically publish unverified customer submissions.
+
+---
+
+PRIORITY 22 — FURNITURE DISCOVERY ASSISTANT
+
+Consider a guided furniture discovery feature.
+
+This does not need to be an expensive or complicated AI system.
+
+A simple guided experience may be more reliable.
+
+Example:
+
+What are you looking for?
+
+- Sofa.
+- Bed.
+- Mattress.
+- Bed base.
+- Headboard.
+- Other furniture.
+
+Then ask relevant questions based on the selected category.
+
+Examples:
+
+- What size do you need?
+- What style do you prefer?
+- What colour are you considering?
+- Do you have a preferred material?
+- What is your approximate budget?
+- Would you prefer to visit the showroom or speak to someone?
+
+Use the answers to identify matching products from the real catalogue.
+
+At the end, provide:
+
+- Relevant products.
+- Links to product pages.
+- A WhatsApp enquiry containing the customer's selections.
+
+Do not claim that the assistant understands products that have no matching catalogue information.
+
+Do not invent prices, availability or product recommendations.
+
+Do not make the assistant an obstacle to ordinary shopping.
+
+Customers must always be able to browse the catalogue directly.
+
+---
+
+PRIORITY 23 — HOMEPAGE CONVERSION AND COMMERCIAL PRESENTATION
+
+Improve the homepage so it communicates the business clearly and encourages meaningful customer actions.
+
+The homepage should not feel like a generic template.
+
+Hero section
+
+Create a premium furniture-focused hero section.
+
+It should contain:
+
+- Strong business identity.
+- Clear headline.
+- Short, meaningful supporting text.
+- A prominent shopping action.
+- A showroom or contact action.
+
+Use genuine business imagery where available.
+
+Do not use generic AI-generated furniture photographs that misrepresent the actual products.
+
+Featured collections
+
+Show relevant product categories.
+
+Examples may include:
+
+- Sofas.
+- Beds.
+- Mattresses.
+- Bed bases.
+- Headboards.
+
+Use the actual catalogue categories.
+
+Promotional sections
+
+Allow the business to highlight:
+
+- Selected products.
+- Verified special offers.
+- New arrivals.
+- Featured collections.
+
+Do not invent discounts or create fake urgency.
+
+Conversion actions
+
+Provide suitable actions throughout the storefront:
+
+- Shop Now.
+- Explore Collection.
+- View Product.
+- Request a Quote.
+- Contact Us.
+- Visit Our Showroom.
+- Get Directions.
+
+Do not overwhelm every section with competing buttons.
+
+Footer
+
+Provide clear navigation to:
+
+- Product categories.
+- About the business.
+- Contact.
+- Showroom.
+- Delivery information.
+- Returns information.
+- Privacy policy.
+- Terms and conditions.
+- Other relevant legal pages.
+
+---
+
+PRIORITY 24 — MOBILE CUSTOMER EXPERIENCE
+
+Most customers may visit through mobile devices.
+
+Treat mobile as a first-class experience, not a reduced desktop layout.
+
+Inspect:
+
+- Navigation.
+- Product cards.
+- Product image galleries.
+- Variant selectors.
+- Quantity controls.
+- Cart.
+- Checkout.
+- WhatsApp actions.
+- Contact forms.
+- Showroom page.
+- Maps links.
+- Language selector.
+- PWA installation.
+
+Ensure:
+
+- Buttons are easy to tap.
+- Text is readable.
+- Product photographs are properly sized.
+- No horizontal overflow occurs.
+- Sticky elements do not cover important content.
+- The keyboard does not hide essential form controls.
+- Checkout remains easy to complete.
+
+Consider a mobile-friendly sticky product action where appropriate.
+
+Do not let sticky elements obstruct the page.
+
+---
+
+PRIORITY 25 — SEO, SHARING AND DISCOVERABILITY
+
+Improve the technical and on-page SEO without compromising performance.
+
+Inspect:
+
+- Page titles.
+- Meta descriptions.
+- Canonical URLs.
+- Open Graph information.
+- Social-sharing previews.
+- Product metadata.
+- Image alternative text.
+- Heading structure.
+- Internal links.
+- Sitemap.
+- Robots configuration.
+- Broken links.
+- Duplicate page metadata.
+
+Where appropriate, implement valid structured data for:
+
+- The business.
+- Products.
+- Breadcrumbs.
+
+Only include information supported by actual business data.
+
+Do not invent product ratings, stock, prices or reviews in structured data.
+
+Make product pages shareable through WhatsApp and other supported sharing methods.
+
+Ensure shared product links lead to the correct product page.
+
+---
+
+PRIORITY 26 — LEGAL AND CUSTOMER TRANSPARENCY
+
+Inspect the legal and customer-information sections.
+
+The application should provide appropriate places for:
+
+- Privacy policy.
+- Terms and conditions.
+- Returns and cancellation information.
+- Delivery information.
+- Cookie information where legally applicable.
+- Business identification information where required.
+
+Do not generate fictional legal company information.
+
+Do not claim compliance merely because a privacy policy page exists.
+
+Identify information that requires approval from the business owner or qualified legal review.
+
+Ensure any consent mechanisms are implemented properly and that non-essential tracking is not activated contrary to the applicable requirements.
+
+---
+
+PRIORITY 27 — FINAL SECURITY REVIEW
+
+Perform a final security review across the entire application.
+
+Inspect the frontend, backend, database, storage, authentication and deployment configuration.
+
+Check:
+
+- Publicly accessible admin routes.
+- Owner-only operations.
+- Staff permissions.
+- Authentication enforcement.
+- Supabase RLS.
+- Storage policies.
+- RPC security.
+- SQL injection risks.
+- Cross-site scripting risks.
+- Unsafe rendering.
+- Sensitive data exposure.
+- Environment variables.
+- Public API keys.
+- Secret keys.
+- Customer information.
+- Order manipulation.
+- Price manipulation.
+- Stock manipulation.
+- Duplicate submissions.
+- Unauthorised product modifications.
+- Privilege escalation.
+
+Do not put private credentials in frontend code.
+
+Do not expose service-role credentials.
+
+Do not use client-side checks as the only security control.
+
+Test access using realistic unauthorised scenarios.
+
+Do not claim the application is secure without examining the actual enforcement mechanisms.
+
+---
+
+PRIORITY 28 — FINAL FUNCTIONAL TESTING
+
+Do not finish after making code changes.
+
+Run the actual available checks.
+
+Build and code quality
+
+- Install or verify dependencies.
+- Run the production build.
+- Run available lint checks.
+- Check TypeScript if applicable.
+- Check for unresolved imports.
+- Check for duplicate declarations.
+- Check for broken routes.
+- Check browser console errors.
+- Check network errors.
+
+Do not modify package versions unnecessarily.
+
+Do not upgrade major dependencies without examining compatibility.
+
+Customer testing
+
+Test:
+
+1. Homepage.
+2. Catalogue.
+3. Categories.
+4. Search.
+5. Filters.
+6. Product details.
+7. Product images.
+8. Variant selection.
+9. Add to cart.
+10. Quantity changes.
+11. Cart persistence.
+12. Price changes.
+13. Stock changes.
+14. WhatsApp checkout.
+15. Quotation requests.
+16. Product comparison.
+17. Maps links.
+18. Contact links.
+19. Language switching.
+20. Mobile navigation.
+21. PWA installation.
+
+Admin testing
+
+Test:
+
+1. Login.
+2. OTP verification.
+3. Session persistence.
+4. Owner access.
+5. Staff login.
+6. Permission assignment.
+7. Permission revocation.
+8. Product creation.
+9. Product editing.
+10. Product deletion or archiving.
+11. Multiple image uploads.
+12. Image deletion.
+13. Inventory changes.
+14. Order management.
+15. Customer management.
+16. Delivery management.
+17. Business settings.
+18. Google Maps settings.
+19. Website content management.
+
+Security testing
+
+Test:
+
+- Unauthenticated access.
+- Unauthorised staff actions.
+- Staff privilege escalation.
+- Owner privilege protection.
+- Unauthorised database updates.
+- Unauthorised storage operations.
+- Invalid order submissions.
+- Manipulated prices.
+- Invalid stock updates.
+
+Deployment testing
+
+Verify:
+
+- Correct GitHub repository.
+- Correct production branch.
+- Correct latest commit.
+- Correct Vercel project.
+- Correct production domain.
+- Correct deployment status.
+- Correct environment-variable configuration.
+- Correct production build.
+- Correct service-worker behaviour.
+- Correct production database connection.
+
+Do not invent the production URL.
+
+Do not assume a preview deployment is the live production website.
+
+---
+
+PRIORITY 29 — PROTECT EXISTING DATA AND BUSINESS OPERATIONS
+
+Before making changes to database structure or application behaviour:
+
+1. Inspect the current schema.
+2. Inspect existing data.
+3. Inspect current functions and policies.
+4. Identify dependencies.
+5. Identify potential data-loss risks.
+6. Plan a safe migration if necessary.
+
+Do not delete existing products, categories, customers, orders, profiles or settings.
+
+Do not reset the database.
+
+Do not replace existing working functionality with incomplete alternatives.
+
+Do not overwrite business data with sample data.
+
+Do not use demonstration products in production unless clearly identified and approved.
+
+Do not execute destructive SQL.
+
+If a change could affect existing business operations, explain the risk before proceeding.
+
+---
+
+PRIORITY 30 — IMPLEMENTATION RULES
+
+This is an implementation task, not just a review.
+
+Follow this process:
+
+Stage 1 — Inspect
+
+Inspect the entire repository.
+
+Identify the real entry points, components, routes, hooks, services, database functions, migrations, policies, storage configuration and PWA implementation.
+
+Do not rely on filenames alone.
+
+Read the actual relevant code.
+
+Stage 2 — Establish the baseline
+
+Record:
+
+- Current application structure.
+- Existing features.
+- Existing database schema.
+- Existing authentication implementation.
+- Existing PWA implementation.
+- Current build status.
+- Current deployment configuration.
+- Known defects.
+- Existing working features.
+
+Stage 3 — Identify actual gaps
+
+Compare the existing project against every priority in this document.
+
+For every item, classify it as:
+
+- Already implemented and verified.
+- Implemented but defective.
+- Partially implemented.
+- Missing.
+- Blocked by missing business information.
+- Blocked by missing credentials or external configuration.
+- Requires owner approval.
+- Unsafe to change without further review.
+
+Do not claim something is missing until you have inspected it.
+
+Do not claim something works merely because code exists.
+
+Stage 4 — Prioritise fixes
+
+Fix critical issues first.
+
+Priority order:
+
+1. Security and data integrity.
+2. Authentication and access control.
+3. WhatsApp checkout and order integrity.
+4. PWA update and deployment reliability.
+5. Core storefront functionality.
+6. Product and inventory management.
+7. Maps and business contact integration.
+8. Mobile usability.
+9. Quotation and conversion features.
+10. Visual refinement and SEO.
+
+Stage 5 — Implement
+
+Modify the existing codebase.
+
+Preserve existing working features.
+
+Use reusable components and maintainable architecture.
+
+Avoid unnecessary dependencies.
+
+Do not duplicate business settings.
+
+Do not create multiple conflicting sources of truth.
+
+Do not introduce temporary hacks.
+
+Do not leave placeholder buttons or non-functional controls.
+
+Stage 6 — Verify
+
+Run the relevant tests after every major implementation stage.
+
+Do not assume that a change in one component cannot break another.
+
+Verify the complete customer journey and the complete admin journey.
+
+Stage 7 — Report
+
+Provide a truthful final engineering report.
+
+---
+
+PRIORITY 31 — FINAL ACCEPTANCE REQUIREMENTS
+
+The application is not ready for handover merely because the homepage looks attractive.
+
+The following conditions must be satisfied.
+
+Customer experience
+
+- Storefront works.
+- Product catalogue works.
+- Product details work.
+- Product variants work.
+- Cart works.
+- Prices are verified.
+- Stock is verified.
+- WhatsApp checkout works.
+- Quotation requests work if implemented.
+- English and Spanish work.
+- Mobile layout works.
+- Maps and contact actions work.
+- Product photographs load correctly.
+
+Administration
+
+- Owner login works.
+- OTP verification works.
+- Owner permissions work.
+- Staff accounts work.
+- Staff permissions are enforced.
+- Product management works.
+- Image management works.
+- Inventory management works.
+- Order management works.
+- Customer information is protected.
+- Business settings work.
+
+Infrastructure
+
+- Production build succeeds.
+- Database connections work.
+- RLS policies are verified.
+- Storage permissions are verified.
+- PWA installation works where supported.
+- PWA updates work.
+- Old caches are handled correctly.
+- Deployment matches the intended production commit.
+- No private credentials are exposed.
+
+Commercial readiness
+
+- The website accurately represents the business.
+- No fabricated product information exists.
+- No fake reviews exist.
+- No fake stock or discount claims exist.
+- Contact information is correct.
+- Maps point to the correct showroom.
+- Delivery information is accurate.
+- Legal information is not fabricated.
+- The customer journey is clear.
+- The business can manage its actual products and enquiries.
+
+If any critical requirement fails, do not label the application production-ready.
+
+---
+
+PRIORITY 32 — FINAL REPORT FORMAT
+
+At the end, provide a structured report with the following sections.
+
+A. PROJECT STATUS
+
+State whether the project is:
+
+- Not ready.
+- Partially ready.
+- Functionally ready but awaiting configuration.
+- Ready for controlled business testing.
+- Production-ready.
+
+Explain the evidence supporting the status.
+
+B. WHAT YOU ACTUALLY INSPECTED
+
+List the actual:
+
+- Repository.
+- Branch.
+- Files.
+- Components.
+- Routes.
+- Database tables.
+- RPC functions.
+- RLS policies.
+- Storage buckets.
+- PWA files.
+- Deployment configuration.
+
+Do not claim to have inspected something you could not access.
+
+C. WHAT YOU FIXED
+
+For each change, explain:
+
+- The original problem.
+- The actual cause.
+- The files changed.
+- The implementation.
+- The test performed.
+- The result.
+
+D. WHAT YOU ADDED
+
+List the new functionality implemented.
+
+Distinguish genuinely working features from interfaces that still require backend integration.
+
+E. DATABASE CHANGES
+
+List:
+
+- SQL files created or changed.
+- Migrations required.
+- Migrations already applied.
+- Queries already completed.
+- Queries still required.
+- Any potentially destructive operation avoided.
+
+Clearly label Query 1, Query 2 and Query 3 as:
+
+REQUIRED.
+OPTIONAL.
+ALREADY COMPLETED.
+NOT SAFE TO RUN.
+
+Provide complete SQL only where actually necessary.
+
+F. TEST RESULTS
+
+Use a table:
+
+Feature| Test performed| Result| Evidence| Remaining issue
+
+Use honest statuses:
+
+- PASS.
+- FAIL.
+- NOT TESTED.
+- BLOCKED.
+- PARTIALLY VERIFIED.
+
+Do not mark something PASS without a test.
+
+G. REMAINING BUSINESS INFORMATION
+
+List only information the business owner must still supply or approve.
+
+Examples:
+
+- Verified WhatsApp number.
+- Business email.
+- Confirmed opening hours.
+- Delivery terms.
+- Returns policy.
+- Approved photographs.
+- Legal company information.
+
+Do not ask for information already present and verified.
+
+H. DEPLOYMENT STATUS
+
+State:
+
+- Whether changes were saved.
+- Whether changes were pushed to GitHub.
+- Which branch was updated.
+- Whether Vercel deployed the changes.
+- Whether production is serving the new commit.
+- Which production URL was actually verified.
+
+If you could not perform a step, state that clearly.
+
+I. FINAL HONEST ASSESSMENT
+
+Give separate scores from 1–10 for:
+
+- Customer storefront.
+- Mobile experience.
+- Product discovery.
+- WhatsApp checkout.
+- Admin dashboard.
+- Authentication.
+- Staff permissions.
+- Database security.
+- PWA reliability.
+- Performance.
+- Business information.
+- Overall commercial readiness.
+
+Explain each score.
+
+Do not give 10/10 simply because the task is complete.
+
+A score of 10 requires actual evidence that the relevant requirements have been met.
+
+---
+
+FINAL INSTRUCTIONS
+
+I want a complete, professional product that a real furniture business can use.
+
+I do not want a collection of attractive but disconnected screens.
+
+I do not want fake functionality.
+
+I do not want a superficial redesign.
+
+I do not want unnecessary rebuilding.
+
+I do not want the existing database damaged.
+
+I do not want customers receiving outdated versions of the website.
+
+I do not want an unreliable login system.
+
+I do not want incorrect prices or stock information.
+
+I do not want a WhatsApp checkout that takes unnecessarily long.
+
+I do not want the business's actual location, contact information or product information invented.
+
+I want the existing application improved into a coherent digital showroom, product catalogue, quotation and WhatsApp sales platform, with a practical business administration system.
+
+Challenge your own implementation.
+
+After implementing each major feature, ask:
+
+- Does it actually work?
+- Is it secure?
+- Does it work on mobile?
+- Does it work with real database data?
+- Can a customer complete the intended action?
+- Can an authorised staff member manage it?
+- Can an unauthorised user abuse it?
+- Does it preserve existing functionality?
+- Have I tested it, or am I merely assuming it works?
+
+If a feature cannot be verified, say so.
+
+If a requirement is blocked, explain exactly what is missing.
+
+If a change is unsafe, do not execute it blindly.
+
+Do not stop after producing an audit.
+
+Inspect, repair, implement, test and report.
+
+The final objective is a reliable, polished, commercially credible Beds & Sofas platform that is genuinely ready for business testing and eventual handover.

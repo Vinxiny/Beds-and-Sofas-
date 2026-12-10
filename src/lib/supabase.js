@@ -62,17 +62,23 @@ export function clearSupabaseClerkToken() {
   }
 }
 
-export function formatSupabaseError(err, fallback = 'Database error') {
+export function formatSupabaseError(err, fallback = 'Database error', lang = 'es') {
   if (!err) return fallback
   const msg = err.message || fallback
   if (err.code === '42703' || msg.includes('products.sizes')) {
     if (msg.includes('reserved_stock') || msg.includes('business_settings')) {
-      return 'Faltan columnas de la migración final (09_final_completion.sql) en Supabase.'
+      return lang === 'es'
+        ? 'Faltan columnas de la migración SQL pendiente (09_final_completion.sql) en Supabase.'
+        : 'Pending database migration columns (09_final_completion.sql) are not yet applied in Supabase.'
     }
-    return 'Falta la columna products.sizes en Supabase. Ejecuta la migración SQL pendiente.'
+    return lang === 'es'
+      ? 'Falta una columna esperada en Supabase. Ejecuta la migración SQL pendiente.'
+      : 'An expected database column is missing in Supabase. Run the pending SQL migration.'
   }
   if (err.code === '42501' || msg.includes('permission denied')) {
-    return 'Permisos insuficientes o sesión no autorizada en Supabase.'
+    return lang === 'es'
+      ? 'Permisos insuficientes o sesión no autorizada en Supabase.'
+      : 'Insufficient permissions or unauthorised session in Supabase.'
   }
   return msg
 }
@@ -558,6 +564,47 @@ export async function createVerifiedOrder({ items, customer }) {
       lineEuros: oi.line_total_cents / 100,
     })),
     stockUpdated: false,
+  }
+}
+
+export async function createQuotationRequest(payload) {
+  const clean = {
+    product_id: payload.productId || null,
+    product_name: String(payload.productName || '').trim() || null,
+    selected_color: payload.color ? String(payload.color).trim() : null,
+    selected_size: payload.size ? String(payload.size).trim() : null,
+    quantity: Math.max(1, parseInt(payload.quantity, 10) || 1),
+    customer_name: String(payload.name || '').trim(),
+    customer_phone: String(payload.phone || '').trim(),
+    customer_email: String(payload.email || '').trim() || null,
+    notes: String(payload.notes || '').trim() || null,
+  }
+
+  if (!clean.customer_name || !clean.customer_phone) {
+    throw new Error('Customer name and phone are required')
+  }
+
+  const { data, error } = await supabase.rpc('create_quotation', {
+    p_payload: clean,
+  })
+
+  if (!error && data) {
+    return {
+      saved: true,
+      quoteNumber: data.quote_number || data.id,
+      id: data.id,
+    }
+  }
+
+  if (error && error.code !== 'PGRST202' && error.code !== '42501') {
+    throw error
+  }
+
+  // If Migration 10 RPC is not yet installed, return fallback marker so WhatsApp quote handoff still works
+  return {
+    saved: false,
+    quoteNumber: `QT-${Date.now().toString(36).slice(-5).toUpperCase()}`,
+    id: null,
   }
 }
 

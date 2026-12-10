@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, MapPin, Truck, ShieldCheck, MessageCircle, Clock } from 'lucide-react'
+import { ArrowRight, MapPin, Truck, ShieldCheck, MessageCircle, Clock, Star, Compass } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { DEFAULT_CATEGORIES } from '../lib/products'
+import { VERIFIED_MAPS_URL, LANDLINE_NUMBER } from '../lib/config'
+import { usePageSeo, buildFurnitureStoreSchema } from '../lib/seo'
 import ProductCard from '../components/ProductCard'
 import heroShowroom from '../assets/images/hero_showroom_lazenia_1796819645125.jpg'
 import catBedsImg from '../assets/images/cat_beds_oak_1796904659641.jpg'
@@ -44,15 +46,31 @@ export default function Home() {
   const introDesc =
     (lang === 'es' ? business?.description_es : business?.description_en) ||
     (lang === 'es'
-      ? 'Camas de roble, colchones ergonómicos y sofás de lino seleccionados en nuestro showroom de Zeniamar. Disponibilidad real y confirmación directa por WhatsApp.'
-      : 'European oak beds, supportive mattresses and Belgian linen sofas from our Zeniamar showroom. Real stock and direct WhatsApp confirmation.')
+      ? 'Camas, canapés, colchones ergonómicos y sofás tapizados seleccionados en nuestro showroom de C.C. Zeniamar. Disponibilidad real y confirmación por WhatsApp.'
+      : 'Beds, storage bases, ergonomic mattresses and upholstered sofas from our Zeniamar showroom. Real stock and direct WhatsApp confirmation.')
   const openingHours =
     (lang === 'es' ? business?.opening_hours_es : business?.opening_hours_en) ||
-    (lang === 'es' ? 'Lun–Sáb · 10:00 – 19:00' : 'Mon–Sat · 10:00 – 19:00')
+    (lang === 'es'
+      ? 'Lun–Vie 09:00 – 18:00 · Sáb 10:00 – 14:00'
+      : 'Mon–Fri 09:00 – 18:00 · Sat 10:00 – 14:00')
+  const mapsHref = business?.maps_url || VERIFIED_MAPS_URL
+  const landline = business?.phone || LANDLINE_NUMBER
+
+  const schema = useMemo(() => buildFurnitureStoreSchema(business), [business])
+
+  usePageSeo({
+    title:
+      lang === 'es'
+        ? `${business?.business_name || 'Beds & Sofas Spain'} · Camas, Colchones y Sofás en La Zenia`
+        : `${business?.business_name || 'Beds & Sofas Spain'} · Beds, Mattresses & Sofas in La Zenia`,
+    description: introDesc,
+    canonicalPath: '/',
+    jsonLd: schema,
+  })
 
   return (
     <div>
-      {/* Section 1: Architectural Showroom Hero + Full-Width Service Strip */}
+      {/* Section 1: Architectural Showroom Hero + Service Strip */}
       <section className="bg-white border-b border-oak-200/80">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 lg:py-14">
           <div className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
@@ -71,16 +89,14 @@ export default function Home() {
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-5 pt-2">
+              <div className="flex flex-wrap items-center gap-4 pt-2">
                 <Link to="/shop" className="btn-primary">
                   {lang === 'es' ? 'Explorar colección' : 'Explore collection'}
                   <ArrowRight className="w-4 h-4" />
                 </Link>
-                <Link
-                  to="/about"
-                  className="text-sm font-medium text-oak-800 hover:text-oak-950 underline underline-offset-4 py-2"
-                >
-                  {lang === 'es' ? 'Visitar showroom' : 'Visit showroom'}
+                <Link to="/shop?finder=1" className="btn-secondary">
+                  <Compass className="w-4 h-4" />
+                  {lang === 'es' ? 'Asistente de elección' : 'Guided finder'}
                 </Link>
               </div>
             </div>
@@ -98,7 +114,7 @@ export default function Home() {
             </div>
           </div>
 
-          {/* 4-column Architectural Trust Strip */}
+          {/* 4-column Trust Strip */}
           <div className="mt-10 pt-8 border-t border-oak-200/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             <div className="flex items-start gap-3">
               <MapPin className="w-4 h-4 text-oak-700 shrink-0 mt-1" />
@@ -108,8 +124,8 @@ export default function Home() {
                 </p>
                 <p className="text-xs text-oak-500 mt-0.5">
                   {lang === 'es'
-                    ? 'Prueba firmezas, telas y acabados en C.C. Zeniamar.'
-                    : 'Test firmness, weaves and oak finishes in person.'}
+                    ? 'Prueba firmezas, telas antimanchas y acabados en C.C. Zeniamar.'
+                    : 'Test firmness, stain-repellent fabrics and finishes in person.'}
                 </p>
               </div>
             </div>
@@ -118,12 +134,12 @@ export default function Home() {
               <Truck className="w-4 h-4 text-oak-700 shrink-0 mt-1" />
               <div>
                 <p className="text-sm font-semibold text-oak-900">
-                  {lang === 'es' ? 'Entrega y montaje local' : 'Local delivery & setup'}
+                  {lang === 'es' ? 'Entrega y montaje local' : 'Local delivery & assembly'}
                 </p>
                 <p className="text-xs text-oak-500 mt-0.5">
                   {lang === 'es'
-                    ? 'Servicio en Orihuela Costa y retirada bajo consulta.'
-                    : 'Orihuela Costa delivery with optional room assembly.'}
+                    ? 'Servicio en Orihuela Costa y Vega Baja con montaje en estancia.'
+                    : 'Orihuela Costa & Vega Baja delivery with room assembly.'}
                 </p>
               </div>
             </div>
@@ -146,12 +162,12 @@ export default function Home() {
               <MessageCircle className="w-4 h-4 text-oak-700 shrink-0 mt-1" />
               <div>
                 <p className="text-sm font-semibold text-oak-900">
-                  {lang === 'es' ? 'Reserva por WhatsApp' : 'WhatsApp reservation'}
+                  {lang === 'es' ? 'Atención ES / EN directa' : 'Direct ES / EN service'}
                 </p>
                 <p className="text-xs text-oak-500 mt-0.5">
                   {lang === 'es'
-                    ? 'Atención personal en español e inglés sin intermediarios.'
-                    : 'Direct Spanish & English guidance with our store team.'}
+                    ? `WhatsApp y teléfono showroom (${landline}).`
+                    : `WhatsApp & showroom landline (${landline}).`}
                 </p>
               </div>
             </div>
@@ -160,7 +176,7 @@ export default function Home() {
       </section>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-16 sm:space-y-20">
-        {/* Section 2: Curated Collections with Editorial Photography */}
+        {/* Section 2: Curated Collections */}
         <section>
           <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
             <div>
@@ -324,7 +340,7 @@ export default function Home() {
           )}
         </section>
 
-        {/* Section 4: Family Showroom Story & Direct Consultation */}
+        {/* Section 4: Family Showroom Story, Verified Google Listing & Consultation */}
         <section className="bg-white border border-oak-200/80 rounded-lg overflow-hidden">
           <div className="grid lg:grid-cols-12 items-stretch">
             <div className="lg:col-span-6 aspect-[4/3] lg:aspect-auto bg-linen-200 overflow-hidden">
@@ -339,7 +355,7 @@ export default function Home() {
             <div className="lg:col-span-6 p-6 sm:p-10 lg:p-12 flex flex-col justify-between gap-6">
               <div className="space-y-4">
                 <p className="text-xs font-medium uppercase tracking-[0.14em] text-oak-500">
-                  {lang === 'es' ? 'Asesoramiento familiar' : 'Family showroom'}
+                  {lang === 'es' ? 'Showroom físico y reseñas verificadas' : 'Physical showroom & verified reviews'}
                 </p>
                 <h2 className="font-display text-3xl sm:text-4xl font-semibold text-oak-900 leading-tight">
                   {lang === 'es'
@@ -348,8 +364,8 @@ export default function Home() {
                 </h2>
                 <p className="text-sm sm:text-base text-oak-600 leading-relaxed">
                   {lang === 'es'
-                    ? 'Te ayudamos a elegir medidas exactas, firmezas de colchón y tapicerías pensadas para el clima mediterráneo y tu día a día. Sin prisas y con entrega coordinada en tu domicilio.'
-                    : 'We guide you on exact dimensions, mattress support and breathable fabrics suited to Mediterranean homes. Unhurried advice with coordinated local delivery and installation.'}
+                    ? 'Te asesoramos sobre medidas exactas, firmezas de colchón y tapicerías pensadas para el hogar mediterráneo. También puedes consultar directamente opiniones de clientes en nuestro perfil verificado de Google.'
+                    : 'We advise on exact dimensions, mattress support and upholstery made for Mediterranean homes. You can also read customer feedback directly on our verified Google listing.'}
                 </p>
 
                 <div className="pt-2 space-y-1.5 text-xs text-oak-600 border-t border-oak-100">
@@ -374,8 +390,17 @@ export default function Home() {
                   <MessageCircle className="w-4 h-4" />
                   {lang === 'es' ? 'Consultar por WhatsApp' : 'Message on WhatsApp'}
                 </a>
-                <Link to="/about" className="btn-secondary">
-                  {lang === 'es' ? 'Nuestra historia' : 'Our story'}
+                <a
+                  href={mapsHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-secondary"
+                >
+                  <Star className="w-4 h-4 text-walnut-500" />
+                  {lang === 'es' ? 'Leer reseñas en Google' : 'Read our Google reviews'}
+                </a>
+                <Link to="/about" className="text-sm font-medium text-oak-800 hover:text-oak-950 underline underline-offset-4 px-2 py-2">
+                  {lang === 'es' ? 'Cómo llegar' : 'Showroom & map'}
                 </Link>
               </div>
             </div>

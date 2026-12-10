@@ -270,6 +270,38 @@ export async function logActivity({ actorId, actorEmail, action, entityType, ent
   }
 }
 
+export async function fetchQuotations({ limit = 100 } = {}) {
+  const { data, error } = await supabase
+    .from('quotations')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) throw error
+  return data || []
+}
+
+export async function updateQuotation(id, patch) {
+  const clean = {}
+  if (patch.status !== undefined) clean.status = patch.status
+  if (patch.internal_notes !== undefined) clean.internal_notes = patch.internal_notes?.trim() || null
+  if (patch.total_cents !== undefined) clean.total_cents = Math.max(0, parseInt(patch.total_cents, 10) || 0)
+
+  const { error } = await supabase.from('quotations').update(clean).eq('id', id)
+  if (error) {
+    if ((error.code === '42703' || error.code === 'PGRST204') && clean.internal_notes !== undefined) {
+      const { error: retryErr } = await supabase
+        .from('quotations')
+        .update({ status: clean.status })
+        .eq('id', id)
+      if (retryErr) throw retryErr
+      throw new Error(
+        'Estado actualizado, pero ejecuta supabase/10_quotations_and_business_info.sql para guardar notas internas de presupuestos.'
+      )
+    }
+    throw error
+  }
+}
+
 export async function fetchBusinessSettings() {
   const { data, error } = await supabase
     .from('business_settings')
@@ -292,7 +324,7 @@ export async function updateBusinessSettings(patch) {
     updated_at: new Date().toISOString(),
   }
 
-  const extendedClean = {
+  const extended09Clean = {
     ...baseClean,
     logo_url: patch.logo_url?.trim() || null,
     description_es: patch.description_es?.trim() || null,
@@ -305,24 +337,39 @@ export async function updateBusinessSettings(patch) {
     reservation_minutes: Math.max(5, Math.min(10080, parseInt(patch.reservation_minutes, 10) || 120)),
   }
 
+  const fullClean = {
+    ...extended09Clean,
+    phone: patch.phone?.trim() || null,
+    directions_url: patch.directions_url?.trim() || null,
+  }
+
   const { error } = await supabase
     .from('business_settings')
-    .upsert({ id: 1, ...extendedClean })
+    .upsert({ id: 1, ...fullClean })
 
   if (error) {
     const msg = String(error.message || '')
     if (error.code === '42703' || error.code === 'PGRST204' || msg.includes('column')) {
+      const { error: midErr } = await supabase
+        .from('business_settings')
+        .upsert({ id: 1, ...extended09Clean })
+      if (!midErr) {
+        throw new Error(
+          'Ajustes guardados, pero ejecuta supabase/10_quotations_and_business_info.sql para guardar teléfono fijo y enlace directo de cómo llegar.'
+        )
+      }
+
       const { error: baseErr } = await supabase
         .from('business_settings')
         .upsert({ id: 1, ...baseClean })
       if (baseErr) throw baseErr
       throw new Error(
-        'Datos básicos guardados, pero ejecuta supabase/09_final_completion.sql en Supabase para guardar logo, horario, descripción, redes sociales y tiempo de reserva.'
+        'Datos básicos guardados, pero ejecuta supabase/09_final_completion.sql y 10_quotations_and_business_info.sql en Supabase para guardar todos los campos.'
       )
     }
     throw error
   }
-  return extendedClean
+  return fullClean
 }
 
 export async function createCategory({ nameEs, nameEn, sortOrder = 10 }) {

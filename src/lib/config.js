@@ -23,24 +23,34 @@ export const SUPABASE_ANON_KEY =
   import.meta.env.VITE_SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON_KEY
 
 export const WHATSAPP_NUMBER = '34693477440'
+export const LANDLINE_NUMBER = '+34 966 773 250'
+export const VERIFIED_MAPS_URL = 'https://maps.app.goo.gl/p3MQthJxxh91QdzA8'
+export const VERIFIED_DIRECTIONS_URL =
+  'https://www.google.com/maps/dir/?api=1&destination=Beds+%26+Sofas+Spain,+C.+Maestro+Torralba,+Local+3+%26+9,+Centro+Comercial+Zeniamar,+03189+La+Zenia,+Alicante,+Spain'
+export const VERIFIED_MAPS_EMBED_URL =
+  'https://maps.google.com/maps?q=Beds+%26+Sofas+Spain,+C.+Maestro+Torralba,+Local+3+%26+9,+Centro+Comercial+Zeniamar,+03189+La+Zenia,+Alicante,+Spain&t=&z=16&ie=UTF8&iwloc=&output=embed'
 
 export const DEFAULT_BUSINESS = {
   business_name: 'Beds & Sofas Spain',
   whatsapp_number: WHATSAPP_NUMBER,
+  phone: LANDLINE_NUMBER,
   email: '',
-  address_line: 'C. Maestro Torralba, Local 3 & 9 · C.C. Zeniamar',
-  city: 'La Zenia, Alicante',
+  address_line: 'C. Maestro Torralba, Local 3 & 9 · Centro Comercial Zeniamar',
+  city: 'La Zenia, Orihuela Costa, Alicante',
   postal_code: '03189',
   country: 'ES',
   currency: 'EUR',
   default_locale: 'es',
   logo_url: '/logo-store.png',
-  description_es: 'Showroom familiar de camas, colchones y sofás en La Zenia, Alicante.',
-  description_en: 'Family showroom for beds, mattresses and sofas in La Zenia, Alicante.',
-  opening_hours_es: 'Lun–Sáb · 10:00 – 19:00',
-  opening_hours_en: 'Mon–Sat · 10:00 – 19:00',
+  description_es:
+    'Showroom de camas, colchones, canapés, cabeceros y sofás a medida en La Zenia, Alicante. Entrega y montaje local.',
+  description_en:
+    'Showroom for beds, mattresses, storage bases, headboards and made-to-order sofas in La Zenia, Alicante. Local delivery and assembly.',
+  opening_hours_es: 'Lun–Vie 09:00 – 18:00 · Sáb 10:00 – 14:00 · Dom Cerrado',
+  opening_hours_en: 'Mon–Fri 09:00 – 18:00 · Sat 10:00 – 14:00 · Sun Closed',
   instagram_url: '',
   facebook_url: '',
-  maps_url: 'https://maps.google.com/?q=Centro+Comercial+Zeniamar+La+Zenia+Alicante',
+  maps_url: VERIFIED_MAPS_URL,
+  directions_url: VERIFIED_DIRECTIONS_URL,
   reservation_minutes: 120,
 }

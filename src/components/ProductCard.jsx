@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check } from 'lucide-react'
+import { Check, Scale } from 'lucide-react'
 import { formatPrice, isOutOfStock } from '../lib/products'
 import { useStore } from '../lib/store'
 import FurniturePlaceholder from './FurniturePlaceholder'
 
 export default function ProductCard({ product }) {
-  const { lang, addToCart, isOnline } = useStore()
+  const { lang, addToCart, isOnline, compareIds, toggleCompare } = useStore()
   const [imgError, setImgError] = useState(false)
   const [added, setAdded] = useState(false)
 
@@ -17,6 +17,7 @@ export default function ProductCard({ product }) {
   const discountPct = hasDiscount
     ? Math.round((1 - product.price / product.compareAt) * 100)
     : 0
+  const isCompared = compareIds.includes(product.id)
 
   const metaParts = [
     product.colors?.length ? product.colors.slice(0, 2).join(' · ') : null,
@@ -38,46 +39,60 @@ export default function ProductCard({ product }) {
 
   return (
     <article className="group flex flex-col bg-white border border-oak-200/80 rounded-lg overflow-hidden transition duration-200 hover:border-oak-300 hover:-translate-y-0.5">
-      <Link
-        to={`/product/${product.id}`}
-        className="relative aspect-[4/3] bg-linen-200 overflow-hidden block"
-      >
-        {img && !imgError ? (
-          <img
-            src={img}
-            alt={name}
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover transition duration-300 group-hover:scale-[1.03]"
-            onError={() => setImgError(true)}
-          />
-        ) : (
-          <FurniturePlaceholder
-            category={product.category}
-            title={name}
-            subtitle={lang === 'es' ? 'Catálogo showroom' : 'Showroom piece'}
-          />
-        )}
+      <div className="relative aspect-[4/3] bg-linen-200 overflow-hidden">
+        <Link to={`/product/${product.id}`} className="block w-full h-full">
+          {img && !imgError ? (
+            <img
+              src={img}
+              alt={name}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover transition duration-300 group-hover:scale-[1.03]"
+              onError={() => setImgError(true)}
+            />
+          ) : (
+            <FurniturePlaceholder
+              category={product.category}
+              title={name}
+              subtitle={lang === 'es' ? 'Catálogo showroom' : 'Showroom piece'}
+            />
+          )}
+        </Link>
 
         {!isOnline ? (
-          <span className="absolute top-3 left-3 rounded-sm px-2 py-0.5 text-[11px] font-medium tracking-wide bg-amber-950/90 text-amber-50">
+          <span className="absolute top-3 left-3 rounded-sm px-2 py-0.5 text-[11px] font-medium tracking-wide bg-amber-950/90 text-amber-50 pointer-events-none">
             {lang === 'es' ? 'Sin conexión' : 'Offline'}
           </span>
         ) : oos ? (
-          <span className="absolute top-3 left-3 rounded-sm px-2 py-0.5 text-[11px] font-medium tracking-wide bg-oak-900/90 text-white">
+          <span className="absolute top-3 left-3 rounded-sm px-2 py-0.5 text-[11px] font-medium tracking-wide bg-oak-900/90 text-white pointer-events-none">
             {lang === 'es' ? 'Agotado' : 'Sold out'}
           </span>
         ) : hasDiscount ? (
-          <span className="absolute top-3 left-3 rounded-sm px-2 py-0.5 text-[11px] font-semibold tracking-wide bg-walnut-500 text-white tabular-nums">
+          <span className="absolute top-3 left-3 rounded-sm px-2 py-0.5 text-[11px] font-semibold tracking-wide bg-walnut-500 text-white tabular-nums pointer-events-none">
             −{discountPct}%
           </span>
         ) : product.featured ? (
-          <span className="absolute top-3 left-3 rounded-sm px-2 py-0.5 text-[11px] font-medium tracking-wide bg-white/95 text-oak-900 border border-oak-200/80">
+          <span className="absolute top-3 left-3 rounded-sm px-2 py-0.5 text-[11px] font-medium tracking-wide bg-white/95 text-oak-900 border border-oak-200/80 pointer-events-none">
             {lang === 'es' ? 'Selección' : 'Curated'}
           </span>
         ) : null}
-      </Link>
+
+        <button
+          type="button"
+          onClick={() => toggleCompare(product.id)}
+          aria-pressed={isCompared}
+          title={lang === 'es' ? 'Comparar pieza' : 'Compare piece'}
+          className={`absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium border transition ${
+            isCompared
+              ? 'bg-oak-900 text-white border-oak-900'
+              : 'bg-white/95 text-oak-700 border-oak-200 hover:bg-white hover:text-oak-950'
+          }`}
+        >
+          <Scale className="w-3 h-3" />
+          <span className="hidden sm:inline">{isCompared ? (lang === 'es' ? 'Comparando' : 'Added') : (lang === 'es' ? 'Comparar' : 'Compare')}</span>
+        </button>
+      </div>
 
       <div className="p-4 flex flex-col flex-1 gap-1.5">
         <p className="text-[11px] uppercase tracking-wider text-oak-500">
