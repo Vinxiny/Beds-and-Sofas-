@@ -38,8 +38,8 @@ export default function ProductCard({ product }) {
   }
 
   return (
-    <article className="group flex flex-col bg-white border border-oak-200/80 rounded-lg overflow-hidden transition duration-200 hover:border-oak-300 hover:-translate-y-0.5">
-      <div className="relative aspect-[4/3] bg-linen-200 overflow-hidden">
+    <article className="group flex flex-col bg-white border border-oak-200/80 rounded-lg overflow-hidden transition duration-200 hover:border-oak-300 md:hover:-translate-y-0.5">
+      <div className="relative aspect-[4/3] bg-linen-200 overflow-hidden isolate">
         <Link to={`/product/${product.id}`} className="block w-full h-full">
           {img && !imgError ? (
             <img
@@ -48,7 +48,7 @@ export default function ProductCard({ product }) {
               loading="lazy"
               decoding="async"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover transition duration-300 group-hover:scale-[1.03]"
+              className="w-full h-full object-cover md:transition md:duration-300 md:group-hover:scale-[1.03]"
               onError={() => setImgError(true)}
             />
           ) : (

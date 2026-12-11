@@ -136,6 +136,58 @@ $$;
 revoke all on function public.manage_ownership(text, text, text) from public;
 grant execute on function public.manage_ownership(text, text, text) to authenticated;
 
+create or replace function public.remove_profile_admin(p_target_user_id text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_target record;
+  v_other_owners int;
+begin
+  if not public.is_owner() then
+    raise exception 'Permission denied: active owner role required'
+      using errcode = '42501';
+  end if;
+
+  select * into v_target
+    from public.profiles
+   where id = p_target_user_id
+   for update;
+
+  if not found then
+    raise exception 'Target profile not found';
+  end if;
+
+  if v_target.role = 'owner' then
+    select count(*) into v_other_owners
+      from public.profiles
+     where role = 'owner'
+       and id <> p_target_user_id;
+
+    if v_other_owners < 1 then
+      raise exception 'Cannot delete the last active store owner; confirm another owner first';
+    end if;
+  end if;
+
+  update public.staff_permissions set updated_by = null where updated_by = p_target_user_id;
+  update public.products set created_by = null where created_by = p_target_user_id;
+  update public.quotations set created_by = null where created_by = p_target_user_id;
+
+  delete from public.staff_permissions where user_id = p_target_user_id;
+  delete from public.profiles where id = p_target_user_id;
+
+  return jsonb_build_object(
+    'deleted_user_id', p_target_user_id,
+    'email', v_target.email
+  );
+end;
+$$;
+
+revoke all on function public.remove_profile_admin(text) from public;
+grant execute on function public.remove_profile_admin(text) to authenticated;
+
 -- 2. Business Settings Extended Fields (Logo, Descriptions, Hours, Socials, Maps, Reservation Window)
 alter table public.business_settings
   add column if not exists logo_url text,

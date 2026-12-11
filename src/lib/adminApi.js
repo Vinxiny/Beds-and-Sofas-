@@ -170,6 +170,19 @@ export async function manageOwnership(targetUserId, action, demoteTo = 'staff') 
   return data
 }
 
+export async function removeProfileAdmin(targetUserId) {
+  const { data, error } = await supabase.rpc('remove_profile_admin', {
+    p_target_user_id: targetUserId,
+  })
+  if (error) {
+    if (error.code === 'PGRST202') {
+      throw new Error('Ejecuta supabase/09_final_completion.sql en Supabase para eliminar perfiles desde Equipo.')
+    }
+    throw error
+  }
+  return data
+}
+
 export async function fetchCustomersOverview() {
   const [ordersRes, profilesRes] = await Promise.all([
     supabase

@@ -101,9 +101,12 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="lg:col-span-7 rounded-lg overflow-hidden bg-linen-200 aspect-[16/10] lg:aspect-auto lg:min-h-[430px] border border-oak-200/70">
+            <div className="lg:col-span-7 rounded-lg overflow-hidden bg-linen-200 aspect-[16/10] lg:aspect-auto lg:min-h-[430px] border border-oak-200/70 isolate">
               <img
                 src={heroShowroom}
+                width={1200}
+                height={896}
+                decoding="async"
                 alt={
                   lang === 'es'
                     ? 'Showroom Beds & Sofas en La Zenia con sofá de lino y mesa de roble'
@@ -203,15 +206,17 @@ export default function Home() {
                 <Link
                   key={c.slug}
                   to={`/shop?cat=${c.slug}`}
-                  className="group relative aspect-[4/3] rounded-lg overflow-hidden bg-linen-200 border border-oak-200/80 block"
+                  className="group relative aspect-[4/3] rounded-lg overflow-hidden bg-linen-200 border border-oak-200/80 block isolate"
                 >
                   <img
                     src={photo}
+                    width={720}
+                    height={538}
+                    decoding="async"
                     alt={lang === 'es' ? c.name_es : c.name_en}
-                    loading="lazy"
-                    className="w-full h-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                    className="w-full h-full object-cover md:transition md:duration-300 md:group-hover:scale-[1.03]"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent pointer-events-none" />
                   <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 text-white flex items-end justify-between gap-2">
                     <div>
                       <h3 className="font-display text-xl sm:text-2xl font-semibold text-white leading-tight">

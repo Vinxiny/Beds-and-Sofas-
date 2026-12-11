@@ -77,6 +77,7 @@ import {
   upsertStaffPermissions,
   setStaffRole,
   manageOwnership,
+  removeProfileAdmin,
   fetchCustomersOverview,
   fetchDeliveries,
   createDelivery,
@@ -2054,11 +2055,11 @@ function DeliveriesPanel({ lang, user }) {
   )
 }
 
-function EmployeesPanel({ lang, user, reloadAccess }) {
+function EmployeesPanel({ lang, user, reloadAccess, onSelfRemoved }) {
   const [list, setList] = useState([])
   const [err, setErr] = useState('')
   const [info, setInfo] = useState('')
-  const [confirmAction, setConfirmAction] = useState(null) // { userId, type: 'grant_owner' | 'step_down', label }
+  const [confirmAction, setConfirmAction] = useState(null) // { userId, type: 'grant_owner' | 'step_down' | 'remove', label }
 
   const actorEmail = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || null
 
@@ -2126,6 +2127,33 @@ function EmployeesPanel({ lang, user, reloadAccess }) {
       if (targetUserId === user?.id && action === 'step_down') {
         reloadAccess?.()
       }
+    } catch (e) {
+      setErr(formatSupabaseError(e))
+    }
+  }
+
+  const runRemoveProfile = async (targetUserId) => {
+    setErr('')
+    setInfo('')
+    try {
+      const isSelf = targetUserId === user?.id
+      await removeProfileAdmin(targetUserId)
+      if (!isSelf) {
+        await logActivity({
+          actorId: user?.id,
+          actorEmail,
+          action: 'profile.removed',
+          entityType: 'profile',
+          entityId: targetUserId,
+        })
+      }
+      setConfirmAction(null)
+      if (isSelf) {
+        await onSelfRemoved?.()
+        return
+      }
+      setInfo(lang === 'es' ? 'Cuenta eliminada del sistema.' : 'Account removed from store.')
+      await load()
     } catch (e) {
       setErr(formatSupabaseError(e))
     }
@@ -2299,6 +2327,22 @@ function EmployeesPanel({ lang, user, reloadAccess }) {
                       {lang === 'es' ? 'Ceder rol de propietario' : 'Step down to staff'}
                     </button>
                   )}
+                  {(p.role !== 'owner' || ownersCount >= 2) && !isConfirming && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setConfirmAction({
+                          userId: p.id,
+                          type: 'remove',
+                          label: p.full_name || p.email || p.id,
+                        })
+                      }
+                      className="text-xs font-medium px-3 py-1.5 rounded-full border border-red-200 text-red-700 hover:bg-red-50 min-h-[36px] inline-flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      {lang === 'es' ? 'Eliminar' : 'Remove'}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -2309,15 +2353,29 @@ function EmployeesPanel({ lang, user, reloadAccess }) {
                       ? lang === 'es'
                         ? `¿Confirmas conceder rol de PROPIETARIO a ${confirmAction.label}?`
                         : `Confirm granting OWNER access to ${confirmAction.label}?`
-                      : lang === 'es'
-                        ? `¿Confirmas pasar a ${confirmAction.label} de Propietario a Empleado?`
-                        : `Confirm stepping ${confirmAction.label} down from Owner to Staff?`}
+                      : confirmAction.type === 'remove'
+                        ? isSelf
+                          ? lang === 'es'
+                            ? '¿Confirmas eliminar TU propia cuenta de la tienda y cerrar sesión? (El nuevo propietario quedará activo).'
+                            : 'Confirm deleting YOUR own profile from the store and signing out? (The new owner stays active).'
+                          : lang === 'es'
+                            ? `¿Confirmas eliminar la cuenta de ${confirmAction.label}?`
+                            : `Confirm removing ${confirmAction.label} from the store?`
+                        : lang === 'es'
+                          ? `¿Confirmas pasar a ${confirmAction.label} de Propietario a Empleado?`
+                          : `Confirm stepping ${confirmAction.label} down from Owner to Staff?`}
                   </span>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => runOwnershipAction(p.id, confirmAction.type, 'staff')}
-                      className="px-3 py-1.5 rounded-full bg-oak-800 text-white font-semibold"
+                      onClick={() =>
+                        confirmAction.type === 'remove'
+                          ? runRemoveProfile(p.id)
+                          : runOwnershipAction(p.id, confirmAction.type, 'staff')
+                      }
+                      className={`px-3 py-1.5 rounded-full text-white font-semibold ${
+                        confirmAction.type === 'remove' ? 'bg-red-700' : 'bg-oak-800'
+                      }`}
                     >
                       {lang === 'es' ? 'Confirmar' : 'Confirm'}
                     </button>
@@ -2557,24 +2615,25 @@ function SettingsPanel({ lang, user, refreshStore }) {
   )
 }
 
-function PendingAccessScreen({ user, lang }) {
-  const [copied, setCopied] = useState(false)
+function PendingAccessScreen({ user, lang, onRetry }) {
+  const [copiedId, setCopiedId] = useState(false)
+  const [copiedSql, setCopiedSql] = useState(false)
   const email = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || ''
-  const sqlSnippet = `insert into public.profiles (id, email, full_name, role)\nvalues ('${user?.id}', '${email.toLowerCase()}', '${(user?.fullName || '').replace(/'/g, "''")}', 'owner')\non conflict (id) do update set role = 'owner';`
+  const sqlSnippet = `drop index if exists public.profiles_one_owner;\ninsert into public.profiles (id, email, full_name, role)\nvalues ('${user?.id}', '${email.toLowerCase()}', '${(user?.fullName || '').replace(/'/g, "''")}', 'owner')\non conflict (id) do update set role = 'owner', email = excluded.email, full_name = excluded.full_name;`
 
-  const copyId = async () => {
+  const copyText = async (text, setter) => {
     try {
-      await navigator.clipboard?.writeText(user?.id || '')
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      await navigator.clipboard?.writeText(text || '')
+      setter(true)
+      setTimeout(() => setter(false), 2000)
     } catch {
       // ignore
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-[#F4F1EC]">
-      <div className="rounded-3xl bg-white border border-oak-100 p-7 max-w-lg w-full shadow-card space-y-4">
+    <div className="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-[#F4F1EC]">
+      <div className="rounded-3xl bg-white border border-oak-100 p-6 sm:p-7 max-w-lg w-full shadow-card space-y-4">
         <h1 className="font-display text-2xl font-semibold text-oak-900">
           {lang === 'es' ? 'Acceso pendiente de activación' : 'Access pending activation'}
         </h1>
@@ -2588,9 +2647,9 @@ function PendingAccessScreen({ user, lang }) {
           <p><span className="font-semibold">Email:</span> {email || '—'}</p>
           <div className="flex items-center justify-between gap-2">
             <p className="truncate"><span className="font-semibold">Clerk ID:</span> <span className="font-mono">{user?.id}</span></p>
-            <button type="button" onClick={copyId} className="btn-secondary text-xs px-2.5 py-1 min-h-[32px]">
+            <button type="button" onClick={() => copyText(user?.id, setCopiedId)} className="btn-secondary text-xs px-2.5 py-1 min-h-[32px]">
               <Copy className="w-3.5 h-3.5" />
-              {copied ? (lang === 'es' ? 'Copiado' : 'Copied') : 'ID'}
+              {copiedId ? (lang === 'es' ? 'Copiado' : 'Copied') : 'ID'}
             </button>
           </div>
         </div>
@@ -2598,21 +2657,39 @@ function PendingAccessScreen({ user, lang }) {
         <details className="text-xs text-oak-500 border border-oak-100 rounded-xl p-3">
           <summary className="cursor-pointer font-medium text-oak-700">
             {lang === 'es'
-              ? '¿Eres el propietario inicializando la tienda por primera vez?'
-              : 'Are you the owner setting up the store for the first time?'}
+              ? '¿Eres el propietario inicializando la tienda o cambiando de cuenta?'
+              : 'Are you the owner setting up the store or switching accounts?'}
           </summary>
-          <p className="mt-2 mb-1.5">
-            {lang === 'es'
-              ? 'Ejecuta este SQL una sola vez en Supabase SQL Editor para asignarte el rol de propietario:'
-              : 'Run this SQL once in Supabase SQL Editor to assign your account as owner:'}
-          </p>
-          <pre className="bg-oak-900 text-linen-50 p-2.5 rounded-lg overflow-x-auto text-[11px] leading-relaxed">
-            {sqlSnippet}
-          </pre>
+          <div className="mt-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p>
+                {lang === 'es'
+                  ? 'Ejecuta este SQL en Supabase SQL Editor para asignar rol de propietario a esta cuenta:'
+                  : 'Run this SQL in Supabase SQL Editor to grant owner access to this account:'}
+              </p>
+              <button
+                type="button"
+                onClick={() => copyText(sqlSnippet, setCopiedSql)}
+                className="btn-secondary text-xs px-2.5 py-1 min-h-[32px] shrink-0"
+              >
+                {copiedSql ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedSql ? (lang === 'es' ? 'Copiado' : 'Copied') : 'SQL'}
+              </button>
+            </div>
+            <pre className="bg-oak-900 text-linen-50 p-3 rounded-lg whitespace-pre-wrap break-all text-[11px] leading-relaxed select-all">
+              {sqlSnippet}
+            </pre>
+          </div>
         </details>
 
         <div className="flex flex-wrap gap-2 pt-1">
-          <Link to="/" className="btn-primary text-sm">
+          {onRetry && (
+            <button type="button" onClick={onRetry} className="btn-primary text-sm">
+              <RefreshCw className="w-4 h-4" />
+              {lang === 'es' ? 'Comprobar acceso' : 'Check access'}
+            </button>
+          )}
+          <Link to="/" className="btn-secondary text-sm">
             {lang === 'es' ? 'Ir a la tienda' : 'Go to store'}
           </Link>
           <SignOutButton>
@@ -2628,7 +2705,7 @@ function PendingAccessScreen({ user, lang }) {
 
 function AdminApp() {
   const { user, isLoaded: userLoaded } = useUser()
-  const { getToken } = useAuth()
+  const { getToken, signOut } = useAuth()
   const { lang, setLang, refreshProducts, business } = useStore()
   const [tab, setTab] = useState('overview')
   const [profile, setProfile] = useState(null)
@@ -2725,7 +2802,7 @@ function AdminApp() {
   const isStaff = profile.role === 'staff' || isOwner
 
   if (!isStaff) {
-    return <PendingAccessScreen user={user} lang={lang} />
+    return <PendingAccessScreen user={user} lang={lang} onRetry={() => loadAccess({ silent: false })} />
   }
 
   return (
@@ -2752,7 +2829,12 @@ function AdminApp() {
         <DeliveriesPanel lang={lang} user={user} />
       )}
       {tab === 'employees' && isOwner && (
-        <EmployeesPanel lang={lang} user={user} reloadAccess={() => loadAccess({ silent: true })} />
+        <EmployeesPanel
+          lang={lang}
+          user={user}
+          reloadAccess={() => loadAccess({ silent: true })}
+          onSelfRemoved={() => signOut({ redirectUrl: '/' })}
+        />
       )}
       {tab === 'settings' && canAccess('website', { isOwner, perms }) && (
         <SettingsPanel lang={lang} user={user} refreshStore={refreshProducts} />
