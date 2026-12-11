@@ -94,7 +94,7 @@ export default function ProductCard({ product }) {
         </button>
       </div>
 
-      <div className="p-4 flex flex-col flex-1 gap-1.5">
+      <div className="p-3 sm:p-4 flex flex-col flex-1 gap-1.5">
         <p className="text-[11px] uppercase tracking-wider text-oak-500">
           {product.category || (lang === 'es' ? 'Muebles' : 'Furniture')}
           {product.stock > 0 && product.stock <= 3 && isOnline && (
@@ -108,7 +108,7 @@ export default function ProductCard({ product }) {
         </p>
 
         <Link to={`/product/${product.id}`} className="block">
-          <h3 className="font-display text-lg sm:text-xl font-semibold text-oak-900 leading-snug line-clamp-2 group-hover:text-oak-700 transition-colors">
+          <h3 className="font-display text-base sm:text-xl font-semibold text-oak-900 leading-snug line-clamp-2 group-hover:text-oak-700 transition-colors">
             {name}
           </h3>
         </Link>
@@ -117,14 +117,14 @@ export default function ProductCard({ product }) {
           <p className="text-xs text-oak-500 line-clamp-1">{metaParts.join(' · ')}</p>
         )}
 
-        <div className="mt-auto flex items-center justify-between gap-2 pt-3 border-t border-oak-100/80">
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-oak-100/80">
           {isOnline ? (
-            <div className="tabular-nums flex items-baseline gap-2">
-              <p className="font-semibold text-oak-900 text-base leading-tight">
+            <div className="tabular-nums flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+              <p className="font-semibold text-oak-900 text-sm sm:text-base leading-tight">
                 {formatPrice(product.price)}
               </p>
               {hasDiscount && (
-                <p className="text-xs text-oak-400 line-through">
+                <p className="text-[11px] sm:text-xs text-oak-400 line-through">
                   {formatPrice(product.compareAt)}
                 </p>
               )}
@@ -139,7 +139,7 @@ export default function ProductCard({ product }) {
             type="button"
             disabled={!isOnline || oos}
             onClick={handleQuickAdd}
-            className="rounded-md bg-oak-800 text-white px-3 py-1.5 text-xs font-medium min-h-[36px] whitespace-nowrap shrink-0 hover:bg-oak-900 transition-colors disabled:opacity-40 disabled:pointer-events-none inline-flex items-center gap-1.5"
+            className="rounded-md bg-oak-800 text-white px-2.5 sm:px-3 py-1.5 text-xs font-medium min-h-[36px] whitespace-nowrap shrink-0 hover:bg-oak-900 transition-colors disabled:opacity-40 disabled:pointer-events-none inline-flex items-center gap-1.5 ml-auto"
           >
             {added ? (
               <>

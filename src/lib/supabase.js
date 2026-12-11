@@ -304,8 +304,13 @@ export async function updateProduct(id, input) {
 
   let data = null
   if (Object.keys(row).length > 0) {
-    const res = await supabase.from('products').update(row).eq('id', id).select().single()
+    const res = await supabase.from('products').update(row).eq('id', id).select().maybeSingle()
     if (res.error) throw res.error
+    if (!res.data) {
+      const permErr = new Error('permission denied for product update')
+      permErr.code = '42501'
+      throw permErr
+    }
     data = res.data
   }
 
@@ -332,8 +337,13 @@ export async function updateProductStock(id, stock) {
       .update({ stock: cleanStock })
       .eq('id', id)
       .select('id, stock')
-      .single()
+      .maybeSingle()
     if (error) throw error
+    if (!data) {
+      const permErr = new Error('permission denied for stock update')
+      permErr.code = '42501'
+      throw permErr
+    }
     return data
   }
   throw rpcErr
@@ -350,8 +360,13 @@ export async function restoreProduct(id) {
 export async function deleteProduct(id) {
   const { error: imgErr } = await supabase.from('product_images').delete().eq('product_id', id)
   if (imgErr) throw imgErr
-  const { error } = await supabase.from('products').delete().eq('id', id)
+  const { data, error } = await supabase.from('products').delete().eq('id', id).select('id')
   if (error) throw error
+  if (!data || data.length === 0) {
+    const permErr = new Error('permission denied for product delete')
+    permErr.code = '42501'
+    throw permErr
+  }
 }
 
 /**

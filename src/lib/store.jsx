@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, useCallback } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import { DEFAULT_BUSINESS } from './config'
 import {
   fetchPublishedProducts,
@@ -51,6 +51,8 @@ export function StoreProvider({ children }) {
       return 'es'
     }
   })
+  const langRef = useRef(lang)
+  langRef.current = lang
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('all')
   const [priceNotices, setPriceNotices] = useState([])
@@ -98,12 +100,12 @@ export function StoreProvider({ children }) {
       }
     } catch (e) {
       console.error('Storefront load failed:', e)
-      setLoadError(formatSupabaseError(e, 'Could not load catalogue', lang))
+      setLoadError(formatSupabaseError(e, 'Could not load catalogue', langRef.current))
       setProducts([])
     } finally {
       setLoading(false)
     }
-  }, [lang])
+  }, [])
 
   useEffect(() => {
     refreshProducts()
@@ -132,7 +134,7 @@ export function StoreProvider({ children }) {
 
   // Sync cart prices / stock whenever live product catalog updates while online
   useEffect(() => {
-    if (!isOnline || !products.length) return
+    if (!isOnline || loading || loadError) return
     const byId = Object.fromEntries(products.map((p) => [p.id, p]))
     const notices = []
 
@@ -180,7 +182,7 @@ export function StoreProvider({ children }) {
     })
 
     if (notices.length) setPriceNotices(notices)
-  }, [products, isOnline])
+  }, [products, isOnline, loading, loadError])
 
   useEffect(() => {
     try {

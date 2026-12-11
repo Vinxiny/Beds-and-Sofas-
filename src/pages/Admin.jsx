@@ -682,7 +682,7 @@ function ProductsPanel({ lang, user, canEditFull, refreshStore }) {
       await load()
       refreshStore?.()
     } catch (ex) {
-      setErr(formatSupabaseError(ex, lang === 'es' ? 'No se pudo guardar' : 'Save failed'))
+      setErr(formatSupabaseError(ex, lang === 'es' ? 'No se pudo guardar' : 'Save failed', lang))
     } finally {
       setSaving(false)
     }
@@ -711,7 +711,7 @@ function ProductsPanel({ lang, user, canEditFull, refreshStore }) {
       await load()
       refreshStore?.()
     } catch (ex) {
-      setErr(formatSupabaseError(ex))
+      setErr(formatSupabaseError(ex, 'Database error', lang))
     }
   }
 
@@ -730,7 +730,7 @@ function ProductsPanel({ lang, user, canEditFull, refreshStore }) {
       await load()
       refreshStore?.()
     } catch (ex) {
-      setErr(formatSupabaseError(ex))
+      setErr(formatSupabaseError(ex, 'Database error', lang))
     }
   }
 
@@ -746,7 +746,7 @@ function ProductsPanel({ lang, user, canEditFull, refreshStore }) {
       await load()
       refreshStore?.()
     } catch (ex) {
-      setErr(formatSupabaseError(ex))
+      setErr(formatSupabaseError(ex, 'Database error', lang))
     }
   }
 
@@ -768,8 +768,8 @@ function ProductsPanel({ lang, user, canEditFull, refreshStore }) {
           {!canEditFull && (
             <p className="text-xs text-oak-500 mt-0.5">
               {lang === 'es'
-                ? 'Modo inventario: puedes actualizar stock o marcar agotado.'
-                : 'Inventory mode: you can update stock or mark out of stock.'}
+                ? 'Modo inventario: puedes actualizar stock o marcar agotado. Para editar o eliminar productos, pide el permiso Productos al propietario.'
+                : 'Inventory mode: you can update stock or mark out of stock. Ask the owner for Products permission to edit or delete items.'}
             </p>
           )}
         </div>
@@ -1615,17 +1615,20 @@ function QuotationsPanel({ lang, user }) {
 
   const actorEmail = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || null
 
+  const langRef = useRef(lang)
+  langRef.current = lang
+
   const load = useCallback(async () => {
     setLoading(true)
     setErr('')
     try {
       setQuotes(await fetchQuotations())
     } catch (e) {
-      setErr(formatSupabaseError(e, 'Database error', lang))
+      setErr(formatSupabaseError(e, 'Database error', langRef.current))
     } finally {
       setLoading(false)
     }
-  }, [lang])
+  }, [])
 
   useEffect(() => {
     load()
@@ -2366,6 +2369,9 @@ function SettingsPanel({ lang, user, refreshStore }) {
   const [err, setErr] = useState('')
   const actorEmail = user?.primaryEmailAddress?.emailAddress || user?.emailAddresses?.[0]?.emailAddress || null
 
+  const langRef = useRef(lang)
+  langRef.current = lang
+
   useEffect(() => {
     fetchBusinessSettings()
       .then((d) =>
@@ -2391,8 +2397,8 @@ function SettingsPanel({ lang, user, refreshStore }) {
           ...(d || {}),
         })
       )
-      .catch((e) => setErr(formatSupabaseError(e, 'Database error', lang)))
-  }, [lang])
+      .catch((e) => setErr(formatSupabaseError(e, 'Database error', langRef.current)))
+  }, [])
 
   const save = async (e) => {
     e.preventDefault()

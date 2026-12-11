@@ -9,8 +9,31 @@ import Cart from './pages/Cart'
 import About from './pages/About'
 import { DeliveryPage, PrivacyPage, TermsPage, ReturnsPage } from './pages/InfoPages'
 import { useStore } from './lib/store'
+import { isChunkLoadError, recoverFromStaleChunk } from './lib/chunkRecovery'
 
-const Admin = lazy(() => import('./pages/Admin'))
+function lazyWithRetry(importer) {
+  return lazy(async () => {
+    try {
+      return await importer()
+    } catch (firstErr) {
+      if (!isChunkLoadError(firstErr)) throw firstErr
+      await new Promise((r) => setTimeout(r, 300))
+      try {
+        return await importer()
+      } catch (secondErr) {
+        if (isChunkLoadError(secondErr)) {
+          const reloaded = await recoverFromStaleChunk()
+          if (reloaded) {
+            return new Promise(() => {})
+          }
+        }
+        throw secondErr
+      }
+    }
+  })
+}
+
+const Admin = lazyWithRetry(() => import('./pages/Admin'))
 
 function AdminRouteFallback() {
   const { lang } = useStore()

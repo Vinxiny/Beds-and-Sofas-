@@ -1,6 +1,6 @@
 import { useMemo, useEffect, useState } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
-import { Search, SlidersHorizontal, X, Compass } from 'lucide-react'
+import { Search, SlidersHorizontal, X, Compass, MessageCircle } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { DEFAULT_CATEGORIES } from '../lib/products'
 import { usePageSeo } from '../lib/seo'
@@ -13,6 +13,7 @@ export default function Shop() {
   const {
     products,
     categories,
+    whatsappNumber,
     loading,
     loadError,
     lang,
@@ -377,16 +378,27 @@ export default function Shop() {
       ) : products.length === 0 ? (
         <div className="plate p-10 text-center space-y-4">
           <p className="font-display text-2xl font-semibold text-oak-900">
-            {lang === 'es' ? 'Catálogo vacío' : 'Empty catalogue'}
+            {lang === 'es' ? 'Colección actualizándose' : 'Collection updating'}
           </p>
           <p className="text-sm text-oak-600 max-w-md mx-auto">
             {lang === 'es'
-              ? 'Todavía no hay piezas publicadas. Añade tus productos desde el panel de administración.'
-              : 'No published pieces yet. Add your products from the admin dashboard.'}
+              ? 'Estamos actualizando nuestras piezas en exposición. Escríbenos por WhatsApp o visita nuestro showroom de La Zenia para consultar disponibilidad inmediata.'
+              : 'We are currently updating our online showroom selection. Message us on WhatsApp or visit our La Zenia showroom for immediate availability.'}
           </p>
-          <Link to="/admin" className="btn-primary inline-flex">
-            {lang === 'es' ? 'Abrir administración' : 'Open admin'}
-          </Link>
+          <div className="flex flex-wrap justify-center gap-3">
+            <a
+              href={`https://wa.me/${whatsappNumber}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-primary inline-flex"
+            >
+              <MessageCircle className="w-4 h-4" />
+              {lang === 'es' ? 'Consultar por WhatsApp' : 'Ask on WhatsApp'}
+            </a>
+            <Link to="/about" className="btn-secondary inline-flex">
+              {lang === 'es' ? 'Ver showroom' : 'Visit showroom'}
+            </Link>
+          </div>
         </div>
       ) : filtered.length === 0 ? (
         <div className="plate p-10 text-center space-y-3">

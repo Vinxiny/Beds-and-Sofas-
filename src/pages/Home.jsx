@@ -325,9 +325,20 @@ export default function Home() {
                     {lang === 'es' ? 'Ver destacados' : 'Show featured'}
                   </button>
                 ) : (
-                  <Link to="/admin" className="btn-primary text-sm">
-                    {lang === 'es' ? 'Añadir desde administración' : 'Add from admin'}
-                  </Link>
+                  <>
+                    <a
+                      href={`https://wa.me/${whatsappNumber}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-primary text-sm"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      {lang === 'es' ? 'Consultar por WhatsApp' : 'Ask on WhatsApp'}
+                    </a>
+                    <Link to="/about" className="btn-secondary text-sm">
+                      {lang === 'es' ? 'Visitar showroom' : 'Visit showroom'}
+                    </Link>
+                  </>
                 )}
               </div>
             </div>

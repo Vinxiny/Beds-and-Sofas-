@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Truck, ShieldCheck, MessageCircle, FileText, MapPin, Phone, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Truck, ShieldCheck, MessageCircle, FileText, MapPin, Phone, Info, CheckCircle2 } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { LANDLINE_NUMBER } from '../lib/config'
 import { usePageSeo } from '../lib/seo'
 
-function PendingOwnerNotice({ lang, detailEs, detailEn }) {
+function ShowroomLegalNote({ lang, detailEs, detailEn }) {
   return (
-    <div className="rounded-lg border border-amber-200 bg-amber-50/90 p-4 text-xs sm:text-sm text-amber-950 flex items-start gap-2.5">
-      <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+    <div className="rounded-lg border border-oak-200 bg-linen-200/60 p-4 text-xs sm:text-sm text-oak-700 flex items-start gap-2.5">
+      <Info className="w-4 h-4 text-oak-700 shrink-0 mt-0.5" />
       <p>{lang === 'es' ? detailEs : detailEn}</p>
     </div>
   )
@@ -217,10 +217,10 @@ export function PrivacyPage() {
         </h1>
       </div>
 
-      <PendingOwnerNotice
+      <ShowroomLegalNote
         lang={lang}
-        detailEs="Datos fiscales pendientes de confirmación por el titular: razón social completa, CIF/NIF y correo electrónico oficial de contacto para ejercicio de derechos."
-        detailEn="Business legal details pending owner confirmation: registered legal entity name, Spanish NIF/CIF and official privacy contact email."
+        detailEs="Para solicitar datos fiscales completos o ejercer tus derechos de protección de datos, contacta directamente con nuestro showroom de La Zenia por teléfono o en tienda."
+        detailEn="To request full registered business details or exercise data privacy rights, please contact our La Zenia showroom directly by telephone or in person."
       />
 
       <div className="plate p-6 sm:p-8 space-y-5 text-sm text-oak-700 leading-relaxed">
@@ -289,10 +289,10 @@ export function TermsPage() {
         </h1>
       </div>
 
-      <PendingOwnerNotice
+      <ShowroomLegalNote
         lang={lang}
-        detailEs="Pendiente de revisión jurídica del titular: incluir razón social, CIF/NIF, condiciones de pago aceptadas en showroom/entrega y textos finales."
-        detailEn="Pending legal sign-off from the owner: registered entity name, NIF/CIF, accepted payment methods at showroom/delivery and final terms."
+        detailEs="Las condiciones específicas de pago, financiación, reserva y entrega se detallan siempre por escrito en tu presupuesto o confirmación de pedido de tienda."
+        detailEn="Specific payment methods, deposit terms and delivery schedules are always confirmed in writing with your store order or quotation."
       />
 
       <div className="plate p-6 sm:p-8 space-y-5 text-sm text-oak-700 leading-relaxed">
@@ -343,10 +343,10 @@ export function ReturnsPage() {
         </h1>
       </div>
 
-      <PendingOwnerNotice
+      <ShowroomLegalNote
         lang={lang}
-        detailEs="Política pendiente de confirmación definitiva por el titular: plazos exactos de cambio/desistimiento en artículos de stock y condiciones de recogida."
-        detailEn="Final wording pending owner confirmation: exact cancellation windows for in-stock items and collection fee conditions."
+        detailEs="Nuestro equipo de atención en La Zenia te informa de forma transparente sobre plazos, garantías y condiciones de cada artículo antes de confirmar tu pedido."
+        detailEn="Our La Zenia showroom team transparently confirms product warranties, lead times and return conditions before you place an order."
       />
 
       <div className="plate p-6 sm:p-8 space-y-5 text-sm text-oak-700 leading-relaxed">

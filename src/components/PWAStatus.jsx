@@ -4,11 +4,19 @@ import { WifiOff, RefreshCw, ArrowUpCircle } from 'lucide-react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { useStore } from '../lib/store'
 
+const SW_RELOAD_KEY = 'bs_sw_reloaded_at'
+
 export default function PWAStatus() {
   const { lang, isOnline, refreshProducts } = useStore()
   const location = useLocation()
   const intervalRef = useRef(null)
+  const pathnameRef = useRef(location.pathname)
   const [updating, setUpdating] = useState(false)
+
+  pathnameRef.current = location.pathname
+
+  const isBusyFormRoute =
+    location.pathname.startsWith('/admin') || location.pathname.startsWith('/cart')
 
   const {
     needRefresh: [needRefresh, setNeedRefresh],
@@ -16,10 +24,12 @@ export default function PWAStatus() {
   } = useRegisterSW({
     onRegisteredSW(_swUrl, registration) {
       if (!registration) return
+      // Check immediately on boot so returning users receive deploys right away
+      registration.update().catch(() => {})
       if (intervalRef.current) clearInterval(intervalRef.current)
       intervalRef.current = setInterval(() => {
         registration.update().catch(() => {})
-      }, 30 * 60 * 1000)
+      }, 5 * 60 * 1000)
     },
     onRegisterError(err) {
       console.warn('Service worker registration error:', err)
@@ -32,28 +42,66 @@ export default function PWAStatus() {
     }
   }, [])
 
-  // Check for new build when installed PWA or tab becomes visible again
+  // Check for new build whenever tab/PWA regains focus or network returns
   useEffect(() => {
-    const onVis = () => {
-      if (document.visibilityState === 'visible' && navigator.serviceWorker?.getRegistration) {
+    const checkNow = () => {
+      if (navigator.onLine === false) return
+      if (navigator.serviceWorker?.getRegistration) {
         navigator.serviceWorker
           .getRegistration()
           .then((reg) => reg?.update().catch(() => {}))
           .catch(() => {})
       }
     }
+    const onVis = () => {
+      if (document.visibilityState === 'visible') checkNow()
+    }
     document.addEventListener('visibilitychange', onVis)
-    return () => document.removeEventListener('visibilitychange', onVis)
+    window.addEventListener('focus', checkNow)
+    window.addEventListener('online', checkNow)
+    return () => {
+      document.removeEventListener('visibilitychange', onVis)
+      window.removeEventListener('focus', checkNow)
+      window.removeEventListener('online', checkNow)
+    }
   }, [])
 
-  const isBusyFormRoute =
-    location.pathname.startsWith('/admin') || location.pathname.startsWith('/cart')
+  // When autoUpdate SW takes over a running page: auto-refresh on storefront (with loop guard),
+  // or show non-destructive prompt on /admin & /cart so typed forms are never lost.
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker) return
+    const hadController = Boolean(navigator.serviceWorker.controller)
+    const onControllerChange = () => {
+      if (!hadController) return
+      const path = pathnameRef.current
+      if (path.startsWith('/admin') || path.startsWith('/cart')) {
+        setNeedRefresh(true)
+        return
+      }
+      try {
+        const last = Number(sessionStorage.getItem(SW_RELOAD_KEY) || 0)
+        if (last && Date.now() - last < 30_000) {
+          setNeedRefresh(true)
+          return
+        }
+        sessionStorage.setItem(SW_RELOAD_KEY, String(Date.now()))
+      } catch {
+        // ignore storage errors
+      }
+      window.location.reload()
+    }
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange)
+    return () => {
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
+    }
+  }, [setNeedRefresh])
 
   const handleUpdateNow = async () => {
     if (updating) return
     setUpdating(true)
     try {
       await updateServiceWorker(true)
+      window.location.reload()
     } catch {
       setUpdating(false)
     }

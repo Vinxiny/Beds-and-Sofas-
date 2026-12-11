@@ -40,7 +40,7 @@ function LanguageSwitch({ lang, setLang }) {
         type="button"
         onClick={() => setLang('en')}
         aria-pressed={lang === 'en'}
-        className={`px-2 py-1 rounded-[4px] min-h-[30px] whitespace-nowrap transition-colors ${
+        className={`px-1.5 sm:px-2 py-1 rounded-[4px] min-h-[30px] whitespace-nowrap transition-colors ${
           lang === 'en' ? 'bg-oak-800 text-white' : 'text-oak-700 hover:text-oak-900'
         }`}
       >
@@ -50,7 +50,7 @@ function LanguageSwitch({ lang, setLang }) {
         type="button"
         onClick={() => setLang('es')}
         aria-pressed={lang === 'es'}
-        className={`px-2 py-1 rounded-[4px] min-h-[30px] whitespace-nowrap transition-colors ${
+        className={`px-1.5 sm:px-2 py-1 rounded-[4px] min-h-[30px] whitespace-nowrap transition-colors ${
           lang === 'es' ? 'bg-oak-800 text-white' : 'text-oak-700 hover:text-oak-900'
         }`}
       >
@@ -66,6 +66,7 @@ export default function Layout({ children }) {
     cartToast,
     setCartToast,
     setCartDrawerOpen,
+    compareIds,
     lang,
     setLang,
     business,
@@ -96,20 +97,20 @@ export default function Layout({ children }) {
   return (
     <div className="min-h-screen flex flex-col bg-linen-100 text-oak-900">
       <header className="sticky top-0 z-40 bg-linen-50/95 backdrop-blur border-b border-oak-200/80">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4 md:gap-8">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 h-16 flex items-center justify-between gap-1.5 sm:gap-4 md:gap-8">
           {/* Zone 1: Wordmark */}
-          <Link to="/" className="flex items-center gap-2 min-w-0 shrink">
+          <Link to="/" className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink">
             <img
               src={logoSrc}
               alt={brandName}
-              className="h-8 w-8 rounded-md object-cover border border-oak-200/80 shrink-0 bg-white"
+              className="h-7 w-7 sm:h-8 sm:w-8 rounded-md object-cover border border-oak-200/80 shrink-0 bg-white"
               onError={(e) => {
                 if (e.currentTarget.src !== `${window.location.origin}/logo-store.png`) {
                   e.currentTarget.src = '/logo-store.png'
                 }
               }}
             />
-            <span className="font-display font-semibold text-base sm:text-xl text-oak-900 truncate">
+            <span className="font-display font-semibold text-sm sm:text-xl text-oak-900 truncate">
               <span className="sm:hidden">Beds &amp; Sofas</span>
               <span className="hidden sm:inline">{brandName}</span>
             </span>
@@ -144,13 +145,13 @@ export default function Layout({ children }) {
           </nav>
 
           {/* Zone 3: Language selector (ENGLISH | ESPAÑOL) + CART / CARRITO */}
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-3 shrink-0">
             <LanguageSwitch lang={lang} setLang={setLang} />
 
             <button
               type="button"
               onClick={() => setCartDrawerOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-oak-800 text-white px-2.5 sm:px-3.5 py-2 hover:bg-oak-900 min-h-[38px] text-[11px] sm:text-xs font-semibold tracking-wide transition-colors shrink-0"
+              className="inline-flex items-center gap-1 sm:gap-1.5 rounded-md bg-oak-800 text-white px-2 sm:px-3.5 py-2 hover:bg-oak-900 min-h-[36px] sm:min-h-[38px] text-[10px] sm:text-xs font-semibold tracking-wide transition-colors shrink-0"
               aria-label={lang === 'es' ? `Abrir carrito (${cartCount})` : `Open cart (${cartCount})`}
             >
               <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -164,7 +165,7 @@ export default function Layout({ children }) {
 
             <button
               type="button"
-              className="lg:hidden p-2 rounded-md hover:bg-linen-200 min-h-[38px] min-w-[38px] flex items-center justify-center text-oak-800"
+              className="lg:hidden p-1.5 sm:p-2 rounded-md hover:bg-linen-200 min-h-[36px] min-w-[36px] sm:min-h-[38px] sm:min-w-[38px] flex items-center justify-center text-oak-800"
               onClick={() => setOpen((v) => !v)}
               aria-label={open ? (lang === 'es' ? 'Cerrar menú' : 'Close menu') : (lang === 'es' ? 'Abrir menú' : 'Open menu')}
               aria-expanded={open}
@@ -234,7 +235,11 @@ export default function Layout({ children }) {
       </header>
 
       {cartToast && (
-        <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 z-40 sm:max-w-sm">
+        <div
+          className={`fixed left-4 right-4 sm:left-auto sm:right-6 z-40 sm:max-w-sm ${
+            compareIds.length > 0 ? 'bottom-20 sm:bottom-6' : 'bottom-4 sm:bottom-6'
+          }`}
+        >
           <div className="rounded-md bg-oak-900 text-white px-4 py-3 shadow-lift flex items-center gap-3 border border-oak-700">
             <Check className="w-4 h-4 text-emerald-400 shrink-0" />
             <p className="text-sm flex-1 min-w-0 truncate">

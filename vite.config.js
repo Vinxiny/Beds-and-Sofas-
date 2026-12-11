@@ -6,15 +6,8 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'prompt',
-      includeAssets: [
-        'apple-touch-icon.png',
-        'logo-store.png',
-        'offline.html',
-        'pwa-192x192.png',
-        'pwa-512x512.png',
-        'pwa-maskable-512x512.png',
-      ],
+      registerType: 'autoUpdate',
+      includeAssets: [],
       manifest: {
         id: '/',
         name: 'Beds & Sofas Spain',
@@ -51,13 +44,54 @@ export default defineConfig({
         ],
       },
       workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
         cleanupOutdatedCaches: true,
-        globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,webp}'],
-        globIgnores: ['**/Admin-*.js', '**/clerk-*.js'],
-        maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/offline\.html$/, /^\/sitemap\.xml$/, /^\/robots\.txt$/],
+        // Never intercept navigations with a Cache-First precached index.html
+        navigateFallback: null,
+        // Keep precache small & fast; index.html is always fetched NetworkFirst below
+        globPatterns: ['offline.html', 'manifest.webmanifest', '*.{png,jpg,ico,svg}'],
+        globIgnores: ['**/assets/aistudio/**', '**/index.html'],
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         runtimeCaching: [
+          {
+            urlPattern: ({ request, url }) =>
+              request.mode === 'navigate' &&
+              url.origin === self.location.origin &&
+              !url.pathname.startsWith('/api/') &&
+              url.pathname !== '/offline.html',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'pages-cache',
+              networkTimeoutSeconds: 3,
+              fetchOptions: {
+                cache: 'no-store',
+              },
+              cacheableResponse: {
+                statuses: [200],
+              },
+              precacheFallback: {
+                fallbackURL: '/offline.html',
+              },
+            },
+          },
+          {
+            urlPattern: ({ url }) =>
+              url.origin === self.location.origin &&
+              url.pathname.startsWith('/assets/') &&
+              !url.pathname.startsWith('/assets/aistudio/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'app-assets-cache',
+              expiration: {
+                maxEntries: 150,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+              cacheableResponse: {
+                statuses: [200],
+              },
+            },
+          },
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
             handler: 'StaleWhileRevalidate',
